@@ -24,8 +24,8 @@ jobs:
       - name: Install Dependencies
         run: uv sync --all-extras
 
-      - name: Run backend tests
-        run: make test-backend
+      - name: Run tests
+        run: uv run make test
 
 #      - name: Upload coverage reports to Codecov
 #        uses: codecov/codecov-action@v7.1.1
