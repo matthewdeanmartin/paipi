@@ -57,7 +57,7 @@ jobs:
           ABANDON: ${{ inputs.allow_unpublished && '--allow-unpublished' || '' }}
         run: >-
           uv run --no-sync kaclm release-bump --version "$VERSION" --base main
-          --check-pypi paipi --no-skip-ci --github-output --yes $ABANDON
+          --check-pypi paipi --no-skip-ci --github-output --yes ${ABANDON:+"$ABANDON"}
 
   check:
     name: Check
@@ -76,6 +76,13 @@ jobs:
           enable-cache: false
       - name: Sync dependencies
         run: uv sync --frozen --group dev
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      # The web UI is generated and ships inside the package.
+      - name: Build web UI
+        run: make ui-bundle
       - name: Build
         run: uv build --no-sources
       - name: Verify versions agree
