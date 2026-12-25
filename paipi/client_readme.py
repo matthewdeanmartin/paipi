@@ -112,7 +112,7 @@ class OpenRouterClientReadMe:
         return markdown
 
     def generate_readme_markdown_with_model(
-        self, req: ReadmeRequest
+        self, req: ReadmeRequest, model: str | None = None
     ) -> tuple[str, str | None]:
         """
         NEW WAY: Ask the LLM to directly produce clean Markdown (no JSON),
@@ -120,6 +120,9 @@ class OpenRouterClientReadMe:
 
         Hard rule: The model must **never** tell users to install with `pip install <package>`
         because PyPI already shows that at the top of the project page.
+
+        The second value is the model used, or None if generation failed and the
+        text is only a placeholder.
         """
         prompt = self._build_readme_md_prompt(req)
 
@@ -136,10 +139,13 @@ class OpenRouterClientReadMe:
                     {"role": "user", "content": prompt},
                 ],
                 temperature=0.5,
-                max_tokens=4000,
+                max_tokens=8000,
+                preferred_model=model,
             )
 
             content = response.content or ""
+            if not content.strip():
+                raise ValueError(f"{response.model_used} returned an empty README")
             llm_logger.debug(
                 f"[generate_readme_markdown for {req.name}] RAW LLM RESPONSE:\n---\n{content[:2000]}\n---"
             )
@@ -170,34 +176,36 @@ class OpenRouterClientReadMe:
         """Create a Markdown-first README prompt with randomized, varied guidance."""
         meta = req.model_dump()
 
-        # Present metadata as Markdown (not JSON)
-        meta_md: list[str] = [
-            f"**Name:** {meta.get('name', '')}",
-            f"**Summary:** {meta.get('summary', '')}",
-            f"**Description:** {meta.get('description', '')}",
-            f"**Homepage:** {meta.get('homepage', '')}",
-            f"**Repository:** {meta.get('repository', '')}",
-            f"**Documentation:** {meta.get('documentation', '')}",
-            f"**Keywords:** {', '.join(meta.get('keywords', []) or [])}",
-            f"**License:** {meta.get('license', '')}",
-            f"**Requires Python:** {meta.get('requires_python', '')}",
+        # Present the metadata we have as Markdown (not JSON)
+        labels = {
+            "name": "Name",
+            "summary": "Summary",
+            "description": "Description",
+            "homepage": "Homepage",
+            "repo_url": "Repository",
+            "documentation_url": "Documentation",
+            "license": "License",
+            "python_requires": "Requires Python",
+        }
+        meta_md = [
+            f"**{label}:** {meta[key]}"
+            for key, label in labels.items()
+            if meta.get(key)
         ]
         meta_block = "\n".join(["### Project Metadata", "", *meta_md])
 
         # Instruction pool (we'll sample 6–12 each time to avoid repetition)
         instruction_pool = [
             "Start with an H1 title and an optional one-line tagline.",
-            "Use short, descriptive badges if appropriate (e.g., shields.io).",
             "Provide a clear project description focusing on real capabilities.",
             "List key features in bullet points.",
             "Add a quickstart section that shows an immediate, minimal example.",
             "Include usage examples with copy-pasteable code blocks.",
             "Document configuration options succinctly in bullets or a simple table.",
-            "Explain how to run tests and where to file issues.",
+            "Explain how to run the tests.",
             "Keep sections concise and scannable; avoid marketing fluff.",
             "Use fenced code blocks for commands and Python snippets only.",
-            "Include links (Homepage, Repository, Documentation) in a dedicated section.",
-            "Close with License and Contributing notes.",
+            "Close with the license.",
             "Avoid suggesting `pip install <package>`; PyPI already shows that prominently.",
             "Prefer practical examples over long prose; assume intermediate Python users.",
         ]
@@ -210,13 +218,19 @@ class OpenRouterClientReadMe:
             "Do NOT say `pip install <package>` anywhere in the document.",
             "Avoid telling users to `pip install` in any form; assume PyPI page covers installation.",
             "Keep code blocks minimal and runnable.",
+            "Show the actual API: import the package, and call named functions or classes.",
+            "Keep the scope small enough for one developer to write in a day.",
+            "Never make up an address. Use only links that are in the metadata.",
+            "Never say that the project is fictional, hypothetical, unfinished or missing.",
         ]
 
         bullet_lines = "\n".join([f"- {line}" for line in sampled_instructions])
         pinned_lines = "\n".join([f"- {line}" for line in pinned_rules])
 
         prompt = (
-            f"Create a high-quality README.md in **pure Markdown** for the project below.\n\n"
+            "Create a high-quality README.md in **pure Markdown** for the project below. "
+            "The library is written from this README, so it is also the specification: "
+            "decide what the API is, and describe it as finished.\n\n"
             f"{meta_block}\n\n"
             "Follow these guidelines (varied each time):\n"
             f"{bullet_lines}\n\n"

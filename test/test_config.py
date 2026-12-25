@@ -12,6 +12,7 @@ def test_config_uses_defaults_when_environment_is_missing(
         "OPENROUTER_API_KEY",
         "OPENROUTER_BASE_URL",
         "OPENROUTER_MODEL",
+        "OPENROUTER_MODELS",
         "APP_TITLE",
         "APP_DESCRIPTION",
         "HOST",
@@ -27,13 +28,13 @@ def test_config_uses_defaults_when_environment_is_missing(
 
     assert config.openrouter_api_key is None
     assert config.openrouter_base_url == "https://openrouter.ai/api/v1"
-    assert config.default_model == "openrouter/free"
+    assert config.default_model == "openai/gpt-6-luna"
     assert config.app_title == "PAIPI - AI-Powered PyPI Search"
     assert (
         config.app_description
         == "PyPI search powered by AI's knowledge of Python packages"
     )
-    assert config.host == "0.0.0.0"
+    assert config.host == "127.0.0.1"
     assert config.port == 8000
     assert config.debug is False
 

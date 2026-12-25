@@ -99,3 +99,17 @@ def test_package_generate_request():
     )
     assert req.readme_markdown == "# Test"
     assert req.metadata["name"] == "test-pkg"
+
+
+def test_search_result_accepts_the_nulls_pypi_and_models_write():
+    from paipi.models import SearchResult
+
+    result = SearchResult(
+        name="x",
+        version="1",
+        classifiers=None,
+        project_urls={"Homepage": None, "Docs": "https://example.com"},
+    )
+    assert result.classifiers == []
+    assert result.project_urls == {"Docs": "https://example.com"}
+    assert SearchResult(name="x", version="1", project_urls=None).project_urls == {}

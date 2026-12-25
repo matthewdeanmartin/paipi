@@ -966,15 +966,15 @@ class OpenRouterClientReadMe:
 
         # Present metadata as Markdown (not JSON)
         meta_md: List[str] = [
-            f"**Name:** {meta.get('name','')}",
-            f"**Summary:** {meta.get('summary','')}",
-            f"**Description:** {meta.get('description','')}",
-            f"**Homepage:** {meta.get('homepage','')}",
-            f"**Repository:** {meta.get('repository','')}",
-            f"**Documentation:** {meta.get('documentation','')}",
+            f"**Name:** {meta.get('name', '')}",
+            f"**Summary:** {meta.get('summary', '')}",
+            f"**Description:** {meta.get('description', '')}",
+            f"**Homepage:** {meta.get('homepage', '')}",
+            f"**Repository:** {meta.get('repository', '')}",
+            f"**Documentation:** {meta.get('documentation', '')}",
             f"**Keywords:** {', '.join(meta.get('keywords', []) or [])}",
-            f"**License:** {meta.get('license','')}",
-            f"**Requires Python:** {meta.get('requires_python','')}",
+            f"**License:** {meta.get('license', '')}",
+            f"**Requires Python:** {meta.get('requires_python', '')}",
         ]
         meta_block = "\n".join(["### Project Metadata", "", *meta_md])
 
@@ -1213,7 +1213,7 @@ class OpenRouterClientSearch:
             if found_packages:
                 prompt += (
                     "\n\nAvoid suggesting the following packages that have already been found: "
-                    f'{", ".join(sorted(list(found_packages)))}'
+                    f"{', '.join(sorted(list(found_packages)))}"
                 )
             prompt += "\n\nReturn only the package names, one per line."
 
@@ -2093,7 +2093,7 @@ async def clear_cache(
     cache_type: Optional[str] = Query(
         None,
         description="Type of cache to clear: 'search', 'readme', 'package', or None for all",
-    )
+    ),
 ) -> Dict[str, str]:
     """Clear cache entries."""
     try:
@@ -2110,7 +2110,7 @@ async def clear_cache(
 
 @app.get("/availability")
 async def availability(
-    name: str = Query(..., description="Package name")
+    name: str = Query(..., description="Package name"),
 ) -> Dict[str, Any]:
     """Return whether README and package ZIP are already cached for a name."""
     loop = asyncio.get_event_loop()
@@ -2475,9 +2475,7 @@ the AI package search. You'll need a free OpenRouter API key.
 
 Your key will be stored securely in your system keyring (not in
 any file) and will be used automatically on future runs.
-""".format(
-    url=_OPENROUTER_URL
-)
+""".format(url=_OPENROUTER_URL)
 
 _SEPARATOR = "─" * 64
 
@@ -2498,7 +2496,7 @@ def run_onboarding() -> str:
             key = input(
                 "  Paste your OpenRouter API key (starts with sk-or-): "
             ).strip()
-        except (KeyboardInterrupt, EOFError):
+        except KeyboardInterrupt, EOFError:
             print(
                 "\n\nSetup cancelled. Run `paipi start` again when you have your key."
             )
@@ -3312,7 +3310,6 @@ CMD ["python", "-c", "import interpreter; print('Open Interpreter ready')"]
                     universal_newlines=True,
                     encoding="utf-8",
                 ) as process:
-
                     # Stream output in real-time
                     if process.stdout:
                         for line in process.stdout:
@@ -3440,7 +3437,7 @@ CMD ["python", "-c", "import interpreter; print('Open Interpreter ready')"]
                         shutil.rmtree(output_dir)
                         removed_count += 1
                         self.logger.info(f"Removed old cache directory: {output_dir}")
-                except (ValueError, IndexError):
+                except ValueError, IndexError:
                     # Skip directories that don't match the expected naming pattern
                     pass
 

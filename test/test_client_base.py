@@ -159,3 +159,9 @@ def test_create_chat_completion_stops_retrying_unavailable_model(client):
 
     assert first.attempted_models == ["dead-model", "good-model"]
     assert second.attempted_models == ["good-model"]
+
+
+def test_parse_and_repair_json_keeps_the_outer_object_when_cut_short(client):
+    content = '{"results": [{"name": "a"}, {"name": "b"}, {"na'
+    result = client.parse_and_repair_json(content)
+    assert [r["name"] for r in result["results"][:2]] == ["a", "b"]

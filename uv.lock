@@ -692,6 +692,15 @@ wheels = [
 ]
 
 [[package]]
+name = "docutils"
+version = "0.23.2"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/7b/23/ea3a45c92502f5ce03735e02bbd9ce2f140817a0768f728cfa7307f7acc5/docutils-0.23.2.tar.gz", hash = "sha256:fec9e0c783ddf63dd47727924e28382f5ba2ceae089eb68f150781cd8c4a8bee", size = 2305517, upload-time = "2026-12-17T21:28:22.487Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/47/c2/147f3302953496a8cd6e4ae53f51b8d1633e684f3bf2f298507a7e9cf5eb/docutils-0.23.2-py3-none-any.whl", hash = "sha256:6a1fd7a2f948c0f79c004e7667a1e33a7bd201c3eacdcdede797bf5d5ac23d57", size = 635073, upload-time = "2026-12-17T21:28:13.77Z" },
+]
+
+[[package]]
 name = "domdf-python-tools"
 version = "3.11.0"
 source = { registry = "https://pypi.org/simple" }
@@ -1889,8 +1898,10 @@ name = "paipi"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
+    { name = "docutils" },
     { name = "fastapi" },
     { name = "httpx2" },
+    { name = "jinja2" },
     { name = "keyring" },
     { name = "openai" },
     { name = "pydantic" },
@@ -1935,6 +1946,7 @@ dev = [
     { name = "ruff" },
     { name = "strip-docs" },
     { name = "tox" },
+    { name = "types-docutils" },
     { name = "types-requests" },
     { name = "types-toml" },
     { name = "vermin" },
@@ -1942,8 +1954,10 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "docutils", specifier = ">=0.21" },
     { name = "fastapi", specifier = ">=0.104.0" },
     { name = "httpx2", specifier = ">=2.0,<3" },
+    { name = "jinja2", specifier = ">=3.1" },
     { name = "keyring", specifier = ">=24.0.0" },
     { name = "openai", specifier = ">=1.0.0" },
     { name = "pydantic", specifier = ">=2.0.0" },
@@ -1990,6 +2004,7 @@ dev = [
     { name = "ruff", marker = "python_full_version >= '3.8'", specifier = ">=0.12.0" },
     { name = "strip-docs", marker = "python_full_version >= '3.12'", specifier = ">=1.0" },
     { name = "tox" },
+    { name = "types-docutils" },
     { name = "types-requests" },
     { name = "types-toml", marker = "python_full_version >= '3.8'" },
     { name = "vermin", marker = "python_full_version >= '3.8'" },
@@ -2879,6 +2894,15 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/ee/9f/c5201d42a484c061e528825fc8e2d565f5abd50a4ced6fb7d29c4ec99b2b/truststore-0.10.5.tar.gz", hash = "sha256:30d36967ccaded5cbb38d602c433f53600036c79d502f4533a49b60a03bbefcd", size = 28091, upload-time = "2026-10-12T22:27:31.808Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/51/e9/3a7820be2bb0fe53b6bc9c3be26d3d1158004e4c3ab953aa6840b955b1e9/truststore-0.10.5-py3-none-any.whl", hash = "sha256:9aaaedaefaf06d8b206278cf8b5012bc897f485a874503501e12d776df78951c", size = 19017, upload-time = "2026-10-12T22:27:30.377Z" },
+]
+
+[[package]]
+name = "types-docutils"
+version = "0.23.2.20261219"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/15/12/517cb9545ffda2d148520cb84cf1aa8506e2f728c4761e53a4bb3836dc95/types_docutils-0.23.2.20261219.tar.gz", hash = "sha256:a8ea34e3edaaa7f836cb666bf44cd41c30127a655cd398e69be0418bb7ba0c8f", size = 59193, upload-time = "2026-12-19T07:08:34.974Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/7b/eb/8d8ed72a5feac8369580b1ea281e3e56dfb0dbbff4392c4b9eff82d68656/types_docutils-0.23.2.20261219-py3-none-any.whl", hash = "sha256:161a0c3d190dab50f796ab121637b2211caeaa0d9eed01bce5d52be8d5595ff3", size = 92219, upload-time = "2026-12-19T07:08:33.886Z" },
 ]
 
 [[package]]

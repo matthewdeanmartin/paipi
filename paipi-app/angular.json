@@ -22,11 +22,26 @@
               {
                 "glob": "**/*",
                 "input": "public"
+              },
+              {
+                "glob": "{sprite.svg,usa-icons/{navigate_next,arrow_back}.svg}",
+                "input": "node_modules/@uswds/uswds/dist/img",
+                "output": "uswds/img"
+              },
+              {
+                "glob": "{source-sans-pro,roboto-mono}/*.woff2",
+                "input": "node_modules/@uswds/uswds/dist/fonts",
+                "output": "uswds/fonts"
               }
             ],
             "styles": [
-              "src/styles.css"
-            ]
+              "src/styles.scss"
+            ],
+            "stylePreprocessorOptions": {
+              "includePaths": [
+                "node_modules/@uswds/uswds/packages"
+              ]
+            }
           },
           "configurations": {
             "production": {
@@ -48,6 +63,38 @@
               "optimization": false,
               "extractLicenses": false,
               "sourceMap": true
+            },
+            "demo": {
+              "baseHref": "/paipi/demo/",
+              "outputHashing": "all",
+              "outputPath": "dist/demo",
+              "fileReplacements": [
+                {
+                  "replace": "src/app/backend.ts",
+                  "with": "src/app/backend.demo.ts"
+                }
+              ],
+              "assets": [
+                {
+                  "glob": "**/*",
+                  "input": "public"
+                },
+                {
+                  "glob": "{sprite.svg,usa-icons/{navigate_next,arrow_back}.svg}",
+                  "input": "node_modules/@uswds/uswds/dist/img",
+                  "output": "uswds/img"
+                },
+                {
+                  "glob": "{source-sans-pro,roboto-mono}/*.woff2",
+                  "input": "node_modules/@uswds/uswds/dist/fonts",
+                  "output": "uswds/fonts"
+                },
+                {
+                  "glob": "*.zip",
+                  "input": "demo/packages",
+                  "output": "packages"
+                }
+              ]
             }
           },
           "defaultConfiguration": "production"
@@ -79,11 +126,26 @@
               {
                 "glob": "**/*",
                 "input": "public"
+              },
+              {
+                "glob": "{sprite.svg,usa-icons/{navigate_next,arrow_back}.svg}",
+                "input": "node_modules/@uswds/uswds/dist/img",
+                "output": "uswds/img"
+              },
+              {
+                "glob": "{source-sans-pro,roboto-mono}/*.woff2",
+                "input": "node_modules/@uswds/uswds/dist/fonts",
+                "output": "uswds/fonts"
               }
             ],
             "styles": [
-              "src/styles.css"
-            ]
+              "src/styles.scss"
+            ],
+            "stylePreprocessorOptions": {
+              "includePaths": [
+                "node_modules/@uswds/uswds/packages"
+              ]
+            }
           }
         }
       }

@@ -7,8 +7,8 @@ interface SearchResult {
   name: string;
   version: string;
   package_exists: boolean;
-  readme_cached: boolean;   // <-- ADD THIS
-  package_cached: boolean;  // <-- ADD THIS
+  readme_cached: boolean; 
+  package_cached: boolean;
   search_model?: string | null;
   readme_model?: string | null;
   package_model?: string | null;
@@ -48,6 +48,30 @@ interface SearchResponse {
   results: SearchResult[];
 }
 
+/** A past search, from /search/history. Old ones do not know their model. */
+interface SearchHistoryItem {
+  query: string;
+  count: number;
+  created_at: string;
+  model?: string | null;
+}
+
+/** A model to choose from. Prices are in dollars per million tokens. */
+interface ModelInfo {
+  id: string;
+  name: string;
+  context_length?: number | null;
+  prompt_price?: number | null;
+  completion_price?: number | null;
+}
+
+interface ModelsResponse {
+  default: string;
+  configured: string[];
+  models: ModelInfo[];
+  error?: string | null;
+}
+
 /**
  * Represents the response from the /availability endpoint.
  */
@@ -57,6 +81,8 @@ interface AvailabilityResponse {
   package_cached: boolean;
   readme_model?: string | null;
   package_model?: string | null;
+  /** passed, failed or skipped */
+  package_tests?: string | null;
 }
 
 /**

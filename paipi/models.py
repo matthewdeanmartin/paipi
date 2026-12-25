@@ -7,7 +7,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class ProjectInfo(BaseModel):
@@ -118,6 +118,22 @@ class SearchResult(BaseModel):
         default=None,
         description="The model used to generate the cached downloadable package.",
     )
+
+    @field_validator("classifiers", mode="before")
+    @classmethod
+    def _null_classifiers(cls, value: Any) -> Any:
+        """PyPI and models both write null for an empty list."""
+        return [] if value is None else value
+
+    @field_validator("project_urls", mode="before")
+    @classmethod
+    def _null_urls(cls, value: Any) -> Any:
+        """PyPI and models both write null for no links, or for one of them."""
+        if value is None:
+            return {}
+        if isinstance(value, dict):
+            return {k: v for k, v in value.items() if v is not None}
+        return value
 
 
 class SearchResponse(BaseModel):

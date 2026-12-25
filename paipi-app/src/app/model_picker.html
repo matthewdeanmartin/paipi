@@ -1,0 +1,64 @@
+<div class="menu">
+  <button
+    #toggle
+    type="button"
+    class="header-button"
+    (click)="toggleOpen()"
+    [attr.aria-expanded]="open()"
+    aria-controls="model-panel"
+    [title]="'Model: ' + (model() ?? 'default')">
+    <span class="usa-sr-only">Model:</span>
+    <span>{{ shortName() }}</span>
+    <svg class="usa-icon" aria-hidden="true"><use href="uswds/img/sprite.svg#expand_more"></use></svg>
+  </button>
+
+  @if (open()) {
+    <div id="model-panel" class="panel model-panel">
+      <input
+        #filterBox
+        type="search"
+        class="usa-input"
+        aria-label="Filter models"
+        placeholder="Filter, e.g. luna, claude, free"
+        [value]="filter()"
+        (input)="filter.set(filterBox.value)" />
+      @if (error()) {
+        <p>{{ error() }} You can still type a full model id.</p>
+      }
+      <ul>
+        @if (defaultModel() && !filter()) {
+          <li>
+            <button type="button" (click)="pick(null)">
+              <span>Default</span><span>{{ defaultModel() }}</span>
+            </button>
+          </li>
+        }
+        @if (typedId(); as id) {
+          <li>
+            <button type="button" (click)="pick(id)"><span>Use “{{ id }}”</span></button>
+          </li>
+        }
+        @for (m of shown(); track m.id) {
+          <li>
+            <button
+              type="button"
+              (click)="pick(m.id)"
+              [attr.aria-current]="m.id === model() ? 'true' : null">
+              <span>{{ m.id }}</span><span>{{ price(m) }}</span>
+            </button>
+          </li>
+        } @empty {
+          @if (!typedId() && filter()) {
+            <li><p>No model matches.</p></li>
+          }
+        }
+      </ul>
+      <p class="muted">
+        Dollars per million tokens, in / out.
+        @if (hidden() > 0) {
+          {{ hidden() }} more, so filter to narrow it down.
+        }
+      </p>
+    </div>
+  }
+</div>

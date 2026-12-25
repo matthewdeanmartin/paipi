@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PAIPI: a PyPI search that imagines the missing packages</title>
+  <meta name="description" content="Describe a Python library. PAIPI finds the real ones on PyPI, imagines the ones that should exist, and writes the small ones for you.">
+  <link rel="canonical" href="https://matthewdeanmartin.github.io/paipi/">
+  <meta property="og:title" content="PAIPI: a PyPI search that imagines the missing packages">
+  <meta property="og:description" content="Finds real Python packages, imagines the ones that should exist, and writes the small ones.">
+  <meta property="og:image" content="https://matthewdeanmartin.github.io/paipi/results-light.png">
+  <link rel="icon" href="demo/favicon.ico">
+  <link rel="stylesheet" href="{{styles}}">
+  <script>
+    // The same choice as in the demo, which has the menu for it.
+    for (const key of ['mode', 'color']) {
+      const value = localStorage.getItem('paipi.' + key);
+      if (value) document.documentElement.dataset[key] = value;
+    }
+  </script>
+  <style>
+    .band { padding: 1.4rem 0 1.6rem; }
+    .band h1 { font-size: 2.1rem; max-width: 22em; }
+    .band p { font-size: 1.1rem; max-width: 42em; }
+    .band .usa-button { background: var(--on-accent); color: #004d7a; }
+    .band .usa-button--outline { background: transparent; box-shadow: inset 0 0 0 1px currentcolor; color: var(--on-accent); }
+    nav { display: flex; gap: 1.1rem; margin-left: auto; }
+    nav a, nav a:visited, nav a:hover { color: var(--on-accent); }
+    main h2 { font-size: 1.35rem; margin: 1.4rem 0 .4rem; }
+    main p { margin: 0 0 .6rem; max-width: 46em; }
+    .shot { border: 1px solid var(--border); display: block; height: auto; width: 100%; }
+    .steps { display: grid; gap: .25rem 2rem; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .steps h3 { font-size: 1.1rem; margin-bottom: .15rem; }
+    main pre { background: var(--surface); border: 1px solid var(--border); margin: 0 0 .6rem; overflow-x: auto; padding: .5rem .65rem; }
+    @media (max-width: 700px) {
+      .steps { grid-template-columns: minmax(0, 1fr); }
+      .site-header .wrap { flex-wrap: nowrap; }
+      .band h1 { font-size: 1.6rem; }
+    }
+  </style>
+</head>
+<body>
+  <a class="usa-skipnav" href="#main">Skip to main content</a>
+  <header class="site-header">
+    <div class="wrap">
+      <a class="logo" href="./">
+        <svg viewBox="0 0 32 32" aria-hidden="true">
+          <path fill="var(--highlight)" d="M16 2 29 9 16 16 3 9z"/>
+          <path fill="currentColor" opacity=".85" d="M3 11l12 6.500V30L3 23z"/>
+          <path fill="currentColor" opacity=".55" d="M29 11l-12 6.500V30l12-7z"/>
+        </svg>
+        PAIPI
+      </a>
+      <nav aria-label="Main">
+        <a href="demo/">Demo</a>
+        <a href="https://github.com/matthewdeanmartin/paipi">GitHub</a>
+      </nav>
+    </div>
+  </header>
+  <div class="band">
+    <div class="wrap">
+      <h1>Search PyPI for the package you wish existed</h1>
+      <p>Describe a library. PAIPI finds the real ones, imagines the ones somebody should have written, and writes the small ones for you.</p>
+      <div class="actions" style="margin: 0">
+        <a class="usa-button" href="demo/">Try the demo</a>
+        <a class="usa-button usa-button--outline" href="#run">Run it yourself</a>
+      </div>
+    </div>
+  </div>
+  <main id="main" class="wrap">
+    <a href="demo/?q=roman-numeral-clock">
+      <picture>
+        <source srcset="results-dark.png" media="(prefers-color-scheme: dark)">
+        <img class="shot" src="results-light.png" width="1200" height="620" alt="Search results for “roman-numeral-clock”. Some are tagged On PyPI, and others Idea.">
+      </picture>
+    </a>
+
+    <h2>How it works</h2>
+    <div class="steps">
+      <section>
+        <h3>1. A model remembers PyPI</h3>
+        <p>You ask in your own words. A language model names packages from memory, both real ones and ones that ought to exist.</p>
+      </section>
+      <section>
+        <h3>2. Plain code checks it</h3>
+        <p>Every name is looked up in the real index. Real packages get their real details and a <code>uv add</code> line. The rest are tagged as ideas.</p>
+      </section>
+      <section>
+        <h3>3. Ideas become code</h3>
+        <p>Pick an idea and it gets a README, then a package. Its tests run in a container without network, and the model fixes what fails.</p>
+      </section>
+    </div>
+
+    <h2>What to expect</h2>
+    <p>It works for small libraries, the kind you would write in an afternoon. The generated code usually passes its own tests, but nobody has read it. Read it before you use it.</p>
+    <p>The demo is the real web UI. It replays recorded answers, so it only knows the searches on its start page.</p>
+
+    <h2 id="run">Run it yourself</h2>
+    <p>You need <a href="https://docs.astral.sh/uv/">uv</a>, Node.js, make and an <a href="https://openrouter.ai/">OpenRouter</a> key. A search costs a fraction of a cent with the default model, and you can pick any other. With Docker, generated packages are tested as well.</p>
+    <pre><code>git clone https://github.com/matthewdeanmartin/paipi
+cd paipi
+uv sync
+make ui-bundle
+uv run paipi-start</code></pre>
+    <p>It asks for the key, then runs at <code>http://localhost:8000/</code>, for this computer only.</p>
+  </main>
+  <footer class="site-footer">
+    <div class="wrap">
+      <a href="https://github.com/matthewdeanmartin/paipi">Source, MIT license</a>
+      <a href="https://matthewdeanmartin.github.io/matthewdeanmartin/">Matthew Dean Martin</a>
+      <span class="muted">Not affiliated with PyPI or the Python Software Foundation.</span>
+    </div>
+  </footer>
+</body>
+</html>

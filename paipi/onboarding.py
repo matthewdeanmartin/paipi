@@ -12,7 +12,7 @@ import sys
 
 from .config import _parse_models, save_model_preferences
 from .openrouter_models import (
-    FALLBACK_ROUTER_MODEL,
+    DEFAULT_MODEL,
     fetch_models,
     format_shortlist,
     shortlist_models,
@@ -40,7 +40,7 @@ _SEPARATOR = "─" * 64
 
 def prompt_for_models(api_key: str) -> list[str]:
     """Prompt for preferred models, with live OpenRouter suggestions when possible."""
-    suggested_models = [FALLBACK_ROUTER_MODEL]
+    suggested_models = [DEFAULT_MODEL]
     try:
         models = fetch_models(api_key)
         shortlist = shortlist_models(models)
@@ -51,10 +51,10 @@ def prompt_for_models(api_key: str) -> list[str]:
         suggested_models = shortlisted_model_ids(shortlist)
     except Exception as exc:
         print(f"\n  Could not fetch OpenRouter's current model list ({exc}).")
-        print(
-            f"  Falling back to {FALLBACK_ROUTER_MODEL} unless you enter models manually."
-        )
+        print(f"  Falling back to {DEFAULT_MODEL} unless you enter models manually.")
 
+    # The rest of the shortlist is for information. Enter accepts just the default.
+    suggested_models = suggested_models[:1]
     default_display = ", ".join(suggested_models)
     while True:
         try:

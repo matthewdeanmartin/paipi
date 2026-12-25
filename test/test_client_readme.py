@@ -16,9 +16,9 @@ def client():
 def test_generate_readme_legacy(client):
     mock_response = MagicMock()
     mock_response.model = "anthropic/claude-3.5-sonnet"
-    mock_response.choices[0].message.content = (
-        '{"title": "Test", "description": "Desc"}'
-    )
+    mock_response.choices[
+        0
+    ].message.content = '{"title": "Test", "description": "Desc"}'
     client.base.client.chat.completions.create = MagicMock(return_value=mock_response)
 
     req = ReadmeRequest(name="test-pkg")

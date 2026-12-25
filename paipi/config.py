@@ -9,7 +9,7 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
-from .openrouter_models import FALLBACK_ROUTER_MODEL
+from .openrouter_models import DEFAULT_MODEL
 
 # Load environment variables from .env file
 load_dotenv()
@@ -57,7 +57,7 @@ def save_model_preferences(
     """Persist preferred models into the local .env file."""
     deduped = _parse_models("\n".join(models))
     if not deduped:
-        deduped = [FALLBACK_ROUTER_MODEL]
+        deduped = [DEFAULT_MODEL]
 
     path = Path(env_path)
     existing_lines = (
@@ -106,17 +106,19 @@ class Config:
                 deduped_models.append(model)
 
         self.configured_openrouter_models: list[str] = list(deduped_models)
-        self.openrouter_models: list[str] = deduped_models or [FALLBACK_ROUTER_MODEL]
+        self.openrouter_models: list[str] = deduped_models or [DEFAULT_MODEL]
         self.default_model: str = self.openrouter_models[0]
         self.rotate_models: bool = (
-            os.getenv("OPENROUTER_ROTATE_MODELS", "true").lower() != "false"
+            os.getenv("OPENROUTER_ROTATE_MODELS", "false").lower() == "true"
         )
+        # "direct" asks the model for the files; "docker" runs Open Interpreter.
+        self.generator: str = os.getenv("PAIPI_GENERATOR", "direct").strip().lower()
         self.app_title: str = os.getenv("APP_TITLE", "PAIPI - AI-Powered PyPI Search")
         self.app_description: str = os.getenv(
             "APP_DESCRIPTION",
             "PyPI search powered by AI's knowledge of Python packages",
         )
-        self.host: str = os.getenv("HOST", "0.0.0.0")
+        self.host: str = os.getenv("HOST", "127.0.0.1")
         self.port: int = int(os.getenv("PORT", "8000"))
         self.debug: bool = os.getenv("DEBUG", "false").lower() == "true"
 
@@ -131,7 +133,7 @@ class Config:
     def set_openrouter_models(self, models: list[str]) -> None:
         """Update the runtime model pool."""
         resolved = _parse_models("\n".join(models))
-        self.openrouter_models = resolved or [FALLBACK_ROUTER_MODEL]
+        self.openrouter_models = resolved or [DEFAULT_MODEL]
         self.default_model = self.openrouter_models[0]
 
 

@@ -6,11 +6,11 @@ import {
   inject,
   Input,
   OnInit,
-  Output, // <-- Import Output
+  Output,
   signal
 } from '@angular/core';
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
-import { DomSanitizer, SafeHtml } from '@angular/platform-browser';
+import { marked } from 'marked';
 import { firstValueFrom } from 'rxjs';
 
 @Component({
@@ -18,48 +18,58 @@ import { firstValueFrom } from 'rxjs';
   standalone: true,
   imports: [],
   changeDetection: ChangeDetectionStrategy.OnPush,
-  templateUrl: './package_page.html', // We'll use a separate template file for clarity
-  styles: [`
-    .animate-fade-in {
-      animation: fadeIn 0.5s ease-in-out;
-    }
-
-    @keyframes fadeIn {
-      from { opacity: 0; transform: translateY(10px); }
-      to { opacity: 1; transform: translateY(0); }
-    }
-  `]
+  templateUrl: './package_page.html',
 })
 // Implement the OnInit interface
 export class PackageDetailComponent implements OnInit {
   @Input({ required: true }) package!: SearchResult;
-  @Output() close = new EventEmitter<void>();
-  // --- NEW: Event emitter to notify the parent component ---
+  /** The picked model, or null for the server's default. */
+  @Input() model: string | null = null;
+  @Input() backLink = '/';
+  @Input() query = '';
+  @Output() back = new EventEmitter<Event>();
+
   @Output() readmeGenerated = new EventEmitter<string>();
 
   private http = inject(HttpClient);
-  private sanitizer = inject(DomSanitizer);
   private readonly apiUrl = '/api';
 
   readmeContent = signal<string | null>(null);
+  /** The README is HTML already, since it was not Markdown. */
+  private readmeIsHtml = signal(false);
   readmeIsLoading = signal<boolean>(false);
   packageIsLoading = signal<boolean>(false);
   readmeError = signal<string | null>(null);
   readmeModel = signal<string | null>(null);
   packageModel = signal<string | null>(null);
+  packageTests = signal<string | null>(null);
+  copied = signal(false);
+  readonly testNames: Record<string, string> = {
+    passed: 'its own tests pass',
+    failed: 'its own tests fail',
+    skipped: 'not run, needs Docker',
+  };
+  packageError = signal<string | null>(null);
+  /** Set by Regenerate, so the next README and package do not come from the cache. */
+  private regenerate = false;
+  private rebuild = false;
 
-  safeReadmeHtml = computed<SafeHtml | null>(() => {
+  /**
+   * A README comes from a stranger on PyPI or from a model, so it is not trusted.
+   * Angular removes scripts from what is bound to innerHTML.
+   */
+  readmeHtml = computed<string | null>(() => {
     const markdown = this.readmeContent();
-    if (markdown && (window as any).marked) {
-      const html = (window as any).marked.parse(markdown);
-      return this.sanitizer.bypassSecurityTrustHtml(html);
-    }
-    return null;
+    if (!markdown || this.readmeIsHtml()) return markdown;
+    return marked.parse(markdown, { async: false });
   });
 
-  // --- NEW: ngOnInit Lifecycle Hook ---
+  private options(): Record<string, string> {
+    return this.model ? { model: this.model } : {};
+  }
+
+
   ngOnInit(): void {
-    console.log(`[PackageDetail] ngOnInit for '${this.package.name}'. Checking live availability from server...`);
     this.checkAndLoadCachedReadme();
   }
 
@@ -70,19 +80,19 @@ export class PackageDetailComponent implements OnInit {
 
     try {
       const availabilityUrl = `${this.apiUrl}/availability?name=${encodeURIComponent(this.package.name)}`;
-      console.log(`[PackageDetail] Checking availability at: ${availabilityUrl}`);
       const availability = await firstValueFrom(this.http.get<AvailabilityResponse>(availabilityUrl));
       this.readmeModel.set(availability.readme_model ?? this.package.readme_model ?? null);
       this.packageModel.set(availability.package_model ?? this.package.package_model ?? null);
 
+      this.packageTests.set(availability.package_tests ?? null);
+
       if (availability.readme_cached) {
-        console.log(`[PackageDetail] README is cached on server. Fetching content...`);
-        const readmeUrl = `${this.apiUrl}/readme/by-name/${encodeURIComponent(this.package.name)}`;
+        const readmeUrl = `${this.apiUrl}/readme/by-name/${encodeURIComponent(this.package.name)}?render_rst=true`;
         const response = await firstValueFrom(this.http.get(readmeUrl, { responseType: 'text', observe: 'response' }));
+        this.readmeIsHtml.set((response.headers.get('Content-Type') ?? '').startsWith('text/html'));
         this.readmeContent.set(response.body ?? '');
         this.readmeModel.set(response.headers.get('X-PAIPI-Model-Used') ?? this.readmeModel());
       } else {
-        console.log(`[PackageDetail] README is not cached on server. Waiting for user to generate.`);
       }
     } catch (err: any) {
       console.error("Failed to check/load cached README:", err);
@@ -93,8 +103,6 @@ export class PackageDetailComponent implements OnInit {
   }
 
   async onGenerateReadme(): Promise<void> {
-    // --- NEW: Add logging for debugging ---
-    console.log(`[PackageDetail] Generating new README for '${this.package.name}'...`);
 
     this.readmeIsLoading.set(true);
     this.readmeError.set(null);
@@ -112,18 +120,25 @@ export class PackageDetailComponent implements OnInit {
 
     try {
       const response = await firstValueFrom(
-        this.http.post(`${this.apiUrl}/readme`, payload, { responseType: 'text', observe: 'response' })
+        this.http.post(`${this.apiUrl}/readme`, payload, {
+          responseType: 'text',
+          observe: 'response',
+          params: { ...this.options(), refresh: this.regenerate },
+        })
       );
+      this.readmeIsHtml.set(false);
       this.readmeContent.set(response.body ?? '');
       this.readmeModel.set(response.headers.get('X-PAIPI-Model-Used'));
+      // A package made from an earlier README no longer fits.
+      this.rebuild = true;
+      this.regenerate = false;
 
-      // --- NEW: Emit event to parent on success ---
-      console.log(`[PackageDetail] Emitting readmeGenerated event for '${this.package.name}'`);
+
       this.readmeGenerated.emit(this.package.name);
 
     } catch (err: any) {
       console.error("README Generation Error:", err);
-      this.readmeError.set(err.error?.detail || err.message || 'Failed to generate README.');
+      this.readmeError.set(await this.errorText(err, 'Failed to generate README.'));
     } finally {
       this.readmeIsLoading.set(false);
     }
@@ -134,6 +149,7 @@ export class PackageDetailComponent implements OnInit {
     if (!markdown) return;
 
     this.packageIsLoading.set(true);
+    this.packageError.set(null);
     const payload: PackageGenerateRequest = {
       readme_markdown: markdown,
       metadata: { ...this.package }
@@ -141,13 +157,19 @@ export class PackageDetailComponent implements OnInit {
 
     try {
       const response = await firstValueFrom(
-        this.http.post(`${this.apiUrl}/generate_package`, payload, { responseType: 'blob', observe: 'response' })
+        this.http.post(`${this.apiUrl}/generate_package`, payload, {
+          responseType: 'blob',
+          observe: 'response',
+          params: { ...this.options(), refresh: this.rebuild },
+        })
       );
       const blob = response.body;
       if (!blob) {
         throw new Error('The server returned an empty package archive.');
       }
       this.packageModel.set(response.headers.get('X-PAIPI-Model-Used'));
+      this.packageTests.set(response.headers.get('X-PAIPI-Tests'));
+      this.rebuild = false;
       const url = window.URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
@@ -157,21 +179,50 @@ export class PackageDetailComponent implements OnInit {
       window.URL.revokeObjectURL(url);
       a.remove();
     } catch (err) {
-      if (err instanceof HttpErrorResponse && err.status === 501) {
-        alert('The package generation feature is not yet implemented on the server.');
-      } else {
-        console.error("Package Download Error:", err);
-        alert('An error occurred while trying to generate the package.');
-      }
+      console.error("Package Download Error:", err);
+      this.packageError.set(await this.errorText(err, 'Could not generate the package.'));
     } finally {
       this.packageIsLoading.set(false);
     }
   }
 
-  resetReadme(): void {
-    this.readmeContent.set(null);
-    this.readmeError.set(null);
-    this.readmeModel.set(null);
+  /** The body of a failed text or file request is not parsed, so do that here. */
+  private async errorText(err: unknown, fallback: string): Promise<string> {
+    if (!(err instanceof HttpErrorResponse)) return fallback;
+    try {
+      const body = err.error instanceof Blob ? await err.error.text() : err.error;
+      const detail = JSON.parse(body).detail;
+      if (typeof detail === 'string') return detail;
+    } catch {
+      // Not JSON.
+    }
+    return fallback;
+  }
+
+  async onRegenerate(): Promise<void> {
+    this.regenerate = true;
+    this.packageError.set(null);
+    await this.onGenerateReadme();
+  }
+
+  get installCommand(): string {
+    return `uv add ${this.package.name}`;
+  }
+
+  async copyInstall(): Promise<void> {
+    await navigator.clipboard.writeText(this.installCommand);
+    this.copied.set(true);
+    setTimeout(() => this.copied.set(false), 2000);
+  }
+
+  /** Some packages put the whole license text here. */
+  get shortLicense(): string {
+    return (this.package.license ?? '').trim().split('\n')[0].slice(0, 60);
+  }
+
+  get links(): { name: string; url: string }[] {
+    const urls = { PyPI: this.package.package_url, ...this.package.project_urls };
+    return Object.entries(urls).flatMap(([name, url]) => (url ? [{ name, url }] : []));
   }
 
   /**

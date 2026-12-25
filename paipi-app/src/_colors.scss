@@ -1,0 +1,92 @@
+/*
+ * Colors, as USWDS tokens. In USWDS, two colors whose grades differ by 50 or more have
+ * a contrast of at least 4.5:1, so text is always 50 or more from what is behind it.
+ * light-dark() follows color-scheme, which follows the system unless one is picked.
+ */
+@use 'sass:map';
+@use 'uswds-core' as *;
+
+@function pair($light, $dark) {
+  @return light-dark(color($light), color($dark));
+}
+
+// Families for the accent color. PyPI's own blues are not USWDS tokens.
+$families: (
+  'green': 'green-cool',
+  'red': 'red-cool',
+  'violet': 'violet',
+  'rust': 'orange-warm',
+);
+
+:root {
+  color-scheme: light dark;
+
+  --page: #{pair('white', 'gray-cool-90')};
+  --surface: #{pair('gray-cool-5', 'gray-cool-80')};
+  --field: #{pair('white', 'gray-cool-90')};
+  --border: #{pair('gray-cool-20', 'gray-cool-70')};
+  --field-border: #{pair('gray-cool-50', 'gray-cool-40')};
+  --ink: #{pair('gray-80', 'gray-cool-10')};
+  --muted: #{pair('gray-cool-60', 'gray-cool-30')};
+  --good: #{pair('green-cool-60v', 'green-cool-30')};
+  --idea: #{pair('orange-50v', 'orange-20')};
+  --bad: #{pair('red-60v', 'red-30')};
+  --visited: #{pair('violet-60', 'violet-30')};
+  --on-accent: #{color('white')};
+  --highlight: #ffd343;
+
+  // PyPI blue, the default
+  --header: #{light-dark(#0073b7, #00395c)};
+  --band: #{light-dark(#006dad, #002f4d)};
+  --accent: #{light-dark(#006dad, #0073b7)};
+  --accent-hover: #{light-dark(#004d7a, #006dad)};
+  --link: #{light-dark(#006dad, #73b3e7)};
+  --link-hover: #{light-dark(#004d7a, #a9d2f3)};
+  --tint: #{light-dark(#e4f1fa, #12344d)};
+}
+
+:root[data-mode='light'] {
+  color-scheme: light;
+}
+:root[data-mode='dark'] {
+  color-scheme: dark;
+}
+
+@each $name, $family in $families {
+  :root[data-color='#{$name}'] {
+    --header: #{pair('#{$family}-60v', '#{$family}-80v')};
+    --band: #{pair('#{$family}-70v', '#{$family}-90')};
+    --accent: #{pair('#{$family}-60v', '#{$family}-60v')};
+    --accent-hover: #{pair('#{$family}-70v', '#{$family}-70v')};
+    --link: #{pair('#{$family}-60v', '#{$family}-30')};
+    --link-hover: #{pair('#{$family}-70v', '#{$family}-20')};
+    --tint: #{pair('#{$family}-5', '#{$family}-80')};
+  }
+}
+
+// No color anywhere: "gray-cool" is slightly blue, so the neutrals change as well.
+:root[data-color='grey'] {
+  --page: #{pair('white', 'gray-90')};
+  --surface: #{pair('gray-5', 'gray-80')};
+  --field: #{pair('white', 'gray-90')};
+  --border: #{pair('gray-20', 'gray-70')};
+  --field-border: #{pair('gray-50', 'gray-40')};
+  --ink: #{pair('gray-90', 'gray-10')};
+  --muted: #{pair('gray-60', 'gray-30')};
+  --good: #{pair('gray-70', 'gray-20')};
+  --idea: #{pair('gray-70', 'gray-20')};
+  --bad: #{pair('gray-90', 'gray-5')};
+  --visited: #{pair('gray-60', 'gray-30')};
+  --highlight: #{color('white')};
+  --header: #{pair('gray-70', 'gray-80')};
+  --band: #{pair('gray-80', 'gray-90')};
+  --accent: #{pair('gray-70', 'gray-60')};
+  --accent-hover: #{pair('gray-90', 'gray-70')};
+  --link: #{pair('gray-80', 'gray-20')};
+  --link-hover: #{pair('gray-90', 'white')};
+  --tint: #{pair('gray-10', 'gray-80')};
+
+  .readme img {
+    filter: grayscale(1);
+  }
+}

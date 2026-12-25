@@ -10,7 +10,7 @@ from typing import Any
 
 import httpx2
 
-FALLBACK_ROUTER_MODEL = "openrouter/free"
+DEFAULT_MODEL = "openai/gpt-6-luna"
 
 
 def to_float(value: Any, default: float = 999999.0) -> float:
@@ -25,6 +25,35 @@ def is_text_only(model: dict[str, Any]) -> bool:
     """Return True when the model is text-in/text-out."""
     architecture = model.get("architecture", {}) or {}
     return architecture.get("modality") == "text->text"
+
+
+def is_pickable(model: dict[str, Any]) -> bool:
+    """Return True when the model can answer a text prompt with text, right away."""
+    modality = (model.get("architecture") or {}).get("modality") or ""
+    inputs, _, outputs = modality.partition("->")
+    return (
+        isinstance(model.get("id"), str)
+        and "text" in inputs.split("+")
+        and outputs == "text"
+        and not model["id"].endswith(":batch")
+    )
+
+
+def picker_entry(model: dict[str, Any]) -> dict[str, Any]:
+    """Reduce a catalog entry to what the model picker shows. Prices are per 1M tokens."""
+    pricing = model.get("pricing") or {}
+
+    def per_million(key: str) -> float | None:
+        price = to_float(pricing.get(key), default=-1.0)
+        return round(price * 1_000_000, 4) if price >= 0 else None
+
+    return {
+        "id": model["id"],
+        "name": model.get("name") or model["id"],
+        "context_length": model.get("context_length"),
+        "prompt_price": per_million("prompt"),
+        "completion_price": per_million("completion"),
+    }
 
 
 def score_model(model: dict[str, Any]) -> tuple[Any, ...]:
@@ -95,16 +124,14 @@ def shortlist_models(
 
 
 def shortlisted_model_ids(shortlist: dict[str, list[dict[str, Any]]]) -> list[str]:
-    """Flatten shortlist buckets into a de-duplicated ordered list of model ids."""
-    model_ids: list[str] = []
+    """Flatten shortlist buckets into model ids, after the default model."""
+    model_ids: list[str] = [DEFAULT_MODEL]
     for bucket_name in ("free", "cheap"):
         for model in shortlist.get(bucket_name, []):
             model_id = model.get("id")
             if isinstance(model_id, str) and model_id and model_id not in model_ids:
                 model_ids.append(model_id)
 
-    if FALLBACK_ROUTER_MODEL not in model_ids:
-        model_ids.append(FALLBACK_ROUTER_MODEL)
     return model_ids
 
 
@@ -153,18 +180,18 @@ def resolve_model_pool(
 
     if not api_key:
         return ModelPoolResolution(
-            selected_models=configured_deduped or [FALLBACK_ROUTER_MODEL],
+            selected_models=configured_deduped or [DEFAULT_MODEL],
             unavailable_configured_models=[],
-            discovered_shortlist=[FALLBACK_ROUTER_MODEL],
+            discovered_shortlist=[DEFAULT_MODEL],
         )
 
     try:
         available_models = fetch_models(api_key=api_key, base_url=base_url)
     except Exception:
         return ModelPoolResolution(
-            selected_models=configured_deduped or [FALLBACK_ROUTER_MODEL],
+            selected_models=configured_deduped or [DEFAULT_MODEL],
             unavailable_configured_models=[],
-            discovered_shortlist=[FALLBACK_ROUTER_MODEL],
+            discovered_shortlist=[DEFAULT_MODEL],
         )
 
     available_ids = {
@@ -173,22 +200,14 @@ def resolve_model_pool(
         if isinstance((model_id := model.get("id")), str) and model_id
     }
 
-    valid_configured = [
-        model
-        for model in configured_deduped
-        if model == FALLBACK_ROUTER_MODEL or model in available_ids
-    ]
+    valid_configured = [model for model in configured_deduped if model in available_ids]
     unavailable_configured = [
-        model
-        for model in configured_deduped
-        if model != FALLBACK_ROUTER_MODEL and model not in available_ids
+        model for model in configured_deduped if model not in available_ids
     ]
 
     shortlist = shortlisted_model_ids(shortlist_models(available_models))
-    selected_models = valid_configured or shortlist or [FALLBACK_ROUTER_MODEL]
-
-    if FALLBACK_ROUTER_MODEL not in selected_models:
-        selected_models.append(FALLBACK_ROUTER_MODEL)
+    # Nothing is added to the pool behind the user's back, least of all a free router.
+    selected_models = valid_configured or [DEFAULT_MODEL]
 
     return ModelPoolResolution(
         selected_models=selected_models,

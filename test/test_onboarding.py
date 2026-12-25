@@ -9,9 +9,10 @@ def test_run_onboarding_success():
     with (
         patch("builtins.input", return_value="sk-or-fake-key"),
         patch("paipi.config.save_api_key") as mock_save,
-        patch("paipi.onboarding.prompt_for_models", return_value=["openrouter/free"]),
+        patch("paipi.onboarding.prompt_for_models", return_value=["openai/gpt-6-luna"]),
         patch(
-            "paipi.onboarding.save_model_preferences", return_value=["openrouter/free"]
+            "paipi.onboarding.save_model_preferences",
+            return_value=["openai/gpt-6-luna"],
         ),
     ):
         key = run_onboarding()
@@ -24,9 +25,10 @@ def test_run_onboarding_retry_then_success():
     with (
         patch("builtins.input", side_effect=["", "invalid-key", "sk-or-valid-key"]),
         patch("paipi.config.save_api_key") as mock_save,
-        patch("paipi.onboarding.prompt_for_models", return_value=["openrouter/free"]),
+        patch("paipi.onboarding.prompt_for_models", return_value=["openai/gpt-6-luna"]),
         patch(
-            "paipi.onboarding.save_model_preferences", return_value=["openrouter/free"]
+            "paipi.onboarding.save_model_preferences",
+            return_value=["openai/gpt-6-luna"],
         ),
     ):
         key = run_onboarding()
@@ -69,4 +71,4 @@ def test_prompt_for_models_uses_fallback_when_fetch_fails():
     ):
         models = prompt_for_models("sk-or-fake-key")
 
-    assert models == ["openrouter/free"]
+    assert models == ["openai/gpt-6-luna"]

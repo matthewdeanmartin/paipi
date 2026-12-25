@@ -1,0 +1,40 @@
+<div class="menu">
+  <button
+    #toggle
+    type="button"
+    class="header-button"
+    (click)="open.set(!open())"
+    [attr.aria-expanded]="open()"
+    aria-controls="display-panel"
+    aria-label="Display settings"
+    title="Display settings">
+    <svg class="usa-icon" aria-hidden="true"><use href="uswds/img/sprite.svg#settings"></use></svg>
+  </button>
+  @if (open()) {
+    <div id="display-panel" class="panel display-panel">
+      <fieldset>
+        <legend>Mode</legend>
+        <div class="choices modes">
+          @for (m of modes; track m.id) {
+            <label>
+              <input type="radio" name="mode" [checked]="mode() === m.id" (change)="setMode(m.id)" />
+              {{ m.name }}
+            </label>
+          }
+        </div>
+      </fieldset>
+      <fieldset>
+        <legend>Color</legend>
+        <div class="choices">
+          @for (c of colors; track c.id) {
+            <label>
+              <input type="radio" name="color" [checked]="color() === c.id" (change)="setColor(c.id)" />
+              <span class="swatch" [style.background]="c.swatch"></span>
+              {{ c.name }}
+            </label>
+          }
+        </div>
+      </fieldset>
+    </div>
+  }
+</div>

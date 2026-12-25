@@ -27,6 +27,8 @@ class ChatCompletionResult:
     model_used: str
     requested_model: str
     attempted_models: list[str]
+    # False if the provider says that it stopped at the token limit.
+    complete: bool = True
 
 
 class OpenRouterClientBase:
@@ -144,7 +146,7 @@ class OpenRouterClientBase:
 
         reset_value = headers.get("X-RateLimit-Reset")
         try:
-            reset = float(reset_value)
+            reset = float(reset_value or "")
         except TypeError, ValueError:
             return None
 
@@ -195,9 +197,7 @@ class OpenRouterClientBase:
         if available_candidates:
             return available_candidates
 
-        fallback_model = "openrouter/free"
-        if not self._is_model_disabled(fallback_model):
-            return [fallback_model]
+        # Everything is cooling down. Ask anyway, so the real error reaches the user.
         return deduped
 
     def _should_try_next_model(
@@ -231,8 +231,14 @@ class OpenRouterClientBase:
         temperature: float,
         max_tokens: int,
         preferred_model: str | None = None,
+        reasoning_effort: str = "low",
     ) -> ChatCompletionResult:
-        """Create a chat completion with model rotation and fallback."""
+        """
+        Create a chat completion with model rotation and fallback.
+
+        max_tokens includes any reasoning, which OpenRouter ignores for models
+        that do not reason.
+        """
         attempted_models: list[str] = []
         candidates = self._model_candidates(preferred_model)
         last_exc: Exception | None = None
@@ -245,7 +251,13 @@ class OpenRouterClientBase:
                     messages=messages,  # type: ignore[arg-type]
                     temperature=temperature,
                     max_tokens=max_tokens,
+                    extra_body={"reasoning": {"effort": reasoning_effort}},
                 )
+                if not response.choices:
+                    # OpenRouter can answer 200 with an error in place of choices.
+                    error = getattr(response, "error", None)
+                    detail = error.get("message") if isinstance(error, dict) else None
+                    raise RuntimeError(detail or "Provider returned error: no choices")
                 content = response.choices[0].message.content or ""
                 raw_model = getattr(response, "model", None)
                 model_used = (
@@ -262,6 +274,7 @@ class OpenRouterClientBase:
                     model_used=model_used,
                     requested_model=model,
                     attempted_models=list(attempted_models),
+                    complete=response.choices[0].finish_reason != "length",
                 )
             except Exception as exc:
                 last_exc = exc
@@ -280,7 +293,9 @@ class OpenRouterClientBase:
     # -----------------
     # Robust JSON repair helpers (used by search + legacy README path)
     # -----------------
-    def ask_llm_to_fix_json(self, broken_json: str) -> str | None:
+    def ask_llm_to_fix_json(
+        self, broken_json: str, preferred_model: str | None = None
+    ) -> str | None:
         """Makes a one-shot request to the LLM to fix a broken JSON string."""
         print("--- Attempting one-shot LLM call to fix JSON ---")
         try:
@@ -296,7 +311,8 @@ class OpenRouterClientBase:
                     {"role": "user", "content": broken_json},
                 ],
                 temperature=0.0,
-                max_tokens=4000,
+                max_tokens=6000,
+                preferred_model=preferred_model,
             )
             fixed_content = response.content
             llm_logger.debug(
@@ -354,7 +370,9 @@ class OpenRouterClientBase:
 
         return None, False
 
-    def parse_and_repair_json(self, content: str) -> dict[str, Any]:
+    def parse_and_repair_json(
+        self, content: str, preferred_model: str | None = None
+    ) -> dict[str, Any]:
         """
         A robust method to parse JSON, with multiple repair strategies.
 
@@ -365,6 +383,18 @@ class OpenRouterClientBase:
         s = self._strip_json_fences(content).strip()
 
         first_document, has_multiple_documents = self._extract_first_json_object(s)
+        start = s.find("{")
+        if first_document is not None and not s.startswith(first_document, start):
+            # The outermost object does not parse, so this is one from inside it.
+            # If the answer was only cut short, completing it keeps the rest.
+            try:
+                completed = json.loads(untruncate_json.complete(s[start:]))
+                if isinstance(completed, dict):
+                    llm_logger.info("Completed a JSON answer that was cut short.")
+                    return completed
+            except Exception as e:
+                llm_logger.debug("Not merely cut short: %s", e)
+
         if first_document is not None:
             if has_multiple_documents:
                 llm_logger.warning(
@@ -395,7 +425,7 @@ class OpenRouterClientBase:
             llm_logger.warning(f"`untruncate_json` failed: {e}.")
 
         # 4. Third attempt: One-shot call to the LLM to fix the JSON
-        fixed_json_str = self.ask_llm_to_fix_json(s)
+        fixed_json_str = self.ask_llm_to_fix_json(s, preferred_model)
         if fixed_json_str:
             try:
                 repaired = self._strip_json_fences(fixed_json_str).strip()

@@ -10,11 +10,20 @@ import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
 
-from fastapi import APIRouter, Body, FastAPI, HTTPException, Query, Request
+from fastapi import (
+    APIRouter,
+    Body,
+    FastAPI,
+    HTTPException,
+    Query,
+    Request,
+    Response,
+)
 from fastapi.responses import (
     FileResponse,
+    HTMLResponse,
     JSONResponse,
     PlainTextResponse,
     StreamingResponse,
@@ -24,6 +33,7 @@ from pydantic import BaseModel
 from starlette.middleware.cors import CORSMiddleware
 
 from paipi import __about__
+from paipi.coder.direct import PackageGenerationError, generate_package_zip
 from paipi.coder.generate_package import (
     DockerOpenInterpreter,
     GenerationConfig,
@@ -41,9 +51,16 @@ from .models import (
     SearchResponse,
     SearchResult,
 )
-from .openrouter_models import resolve_model_pool
+from .openrouter_models import (
+    fetch_models,
+    is_pickable,
+    picker_entry,
+    resolve_model_pool,
+)
 from .package_cache import CACHE_DB_PATH, package_cache
+from .package_names import is_valid_package_name
 from .pypi_scraper import PypiScraper
+from .rst import is_rst, rst_to_html
 
 
 class AvailabilityRequest(BaseModel):
@@ -58,11 +75,34 @@ class AvailabilityResponseItem(BaseModel):
     readme_model: str | None = None
 
 
-def _optional_model_headers(model_used: str | None) -> dict[str, str]:
-    """Return response headers carrying model metadata when available."""
-    if not model_used:
-        return {}
-    return {"X-PAIPI-Model-Used": model_used}
+ModelParam = Annotated[
+    str | None,
+    Query(
+        description="OpenRouter model id to use (default: the server's default model)",
+        pattern=r"^~?[\w.-]+/[\w.:-]+$",
+        max_length=200,
+    ),
+]
+RefreshParam = Annotated[
+    bool, Query(description="Ignore what is cached and ask the model again")
+]
+
+
+def _made_by(cached_model: str | None, model: str | None) -> bool:
+    """Whether something cached can stand in for what this model would make."""
+    # Providers may answer with a dated version of the id that was asked for.
+    if model and model.startswith("~"):
+        # "~openai/gpt-luna-latest" is an alias, answered by some openai/ model.
+        model = model[1:].partition("/")[0] + "/"
+    return model is None or (cached_model or "").startswith(model)
+
+
+def _optional_model_headers(
+    model_used: str | None, tests: str | None = None
+) -> dict[str, str]:
+    """Return response headers carrying model and test metadata when available."""
+    headers = {"X-PAIPI-Model-Used": model_used, "X-PAIPI-Tests": tests}
+    return {name: value for name, value in headers.items() if value}
 
 
 async def startup_event() -> None:
@@ -234,7 +274,8 @@ async def api_root() -> dict[str, Any]:
         "message": "Welcome to PAIPI - AI-Powered PyPI Search",
         "description": "Search for Python packages using AI knowledge",
         "endpoints": [
-            "GET /api/search?q=<query> - Search for packages",
+            "GET /api/search?q=<query>&model=<id> - Search for packages",
+            "GET /api/models - Models to choose from",
             "POST /api/readme - Generate README.md",
             "POST /api/generate_package - Generate package ZIP",
             "GET /api/cache/stats - Get cache statistics",
@@ -258,6 +299,42 @@ async def health_check() -> dict[str, Any]:
     }
 
 
+_MODEL_CATALOG_SECONDS = 3600.0
+_model_catalog: tuple[float, list[dict[str, Any]]] = (0.0, [])
+
+
+@api_router.get("/models")
+async def list_models() -> dict[str, Any]:
+    """Return the default model, the configured pool and everything else on offer."""
+    global _model_catalog
+    fetched_at, models = _model_catalog
+    error: str | None = None
+    if not models or time.time() - fetched_at > _MODEL_CATALOG_SECONDS:
+        try:
+            loop = asyncio.get_running_loop()
+            catalog = await loop.run_in_executor(
+                None,
+                lambda: fetch_models(
+                    config.openrouter_api_key or "", config.openrouter_base_url, 15.0
+                ),
+            )
+            models = sorted(
+                (picker_entry(m) for m in catalog if is_pickable(m)),
+                key=lambda m: m["id"].lstrip("~"),
+            )
+            _model_catalog = (time.time(), models)
+        except Exception as e:
+            # An old list is better than none, and typing an id still works.
+            print(f"Could not fetch the model catalog: {e}")
+            error = "Could not fetch the model list from OpenRouter."
+    return {
+        "default": config.default_model,
+        "configured": config.openrouter_models,
+        "models": models,
+        "error": error,
+    }
+
+
 @api_router.get("/search", response_model=SearchResponse)
 async def search_packages(
     q: str = Query(
@@ -265,7 +342,16 @@ async def search_packages(
         description="Search query for Python packages (empty for all cached results)",
     ),
     size: int | None = Query(
-        20, description="Number of results to return", ge=1, le=100
+        None,
+        description="Number of results (default: 20 new ones, or all cached ones)",
+        ge=1,
+        le=100,
+    ),
+    model: ModelParam = None,
+    refresh: RefreshParam = False,
+    more: bool = Query(
+        False,
+        description="Return only new results, and add them to the cached ones",
     ),
 ) -> SearchResponse:
     """
@@ -278,6 +364,9 @@ async def search_packages(
     Args:
         q: Search query string.
         size: Maximum number of results to return (1-100).
+        model: Model to use. Each model has its own cached results.
+        refresh: Ask the model again even if there are cached results.
+        more: Ask for packages that are not among the cached results yet.
 
     Returns:
         SearchResponse with AI-generated and PyPI-verified package results.
@@ -305,7 +394,7 @@ async def search_packages(
                 all_results.extend(response.results)
 
             # Limit to requested size
-            limited_results = all_results[:size]
+            limited_results = all_results[: size or 20]
 
             return SearchResponse(
                 info={"query": "", "count": len(limited_results)},
@@ -317,13 +406,21 @@ async def search_packages(
             return SearchResponse(info={"query": "", "count": 0}, results=[])
 
     # Check cache first
+    cached_result: SearchResponse | None = None
+    search_model = model or config.default_model
     try:
         loop = asyncio.get_event_loop()
-        cached_result = await loop.run_in_executor(
-            None, lambda: cache_manager.get_cached_search(query)
-        )
+        if not refresh:
+            cached_result = await loop.run_in_executor(
+                None, lambda: cache_manager.get_cached_search(query, search_model)
+            )
+            if not cached_result and model is None:
+                # From before models could be picked.
+                cached_result = await loop.run_in_executor(
+                    None, lambda: cache_manager.get_cached_search(query)
+                )
 
-        if cached_result:
+        if cached_result and not more:
             # Limit cached results to requested size
             limited_results = cached_result.results[:size]
             return SearchResponse(info=cached_result.info, results=limited_results)
@@ -334,9 +431,13 @@ async def search_packages(
     # Generate new results via AI
     try:
         loop = asyncio.get_event_loop()
+        known = cached_result.results if cached_result else []
         # 1. Get initial results from the AI
         ai_response = await loop.run_in_executor(
-            None, lambda: ai_client.search_packages(query, size or 20)
+            None,
+            lambda: ai_client.search_packages(
+                query, size or 20, model, [r.name for r in known]
+            ),
         )
 
         # --- MODIFICATION START: Add a Semaphore to limit concurrency ---
@@ -352,6 +453,8 @@ async def search_packages(
                     result.package_cached = False
                     return
 
+                # The local index can be missing or a day old. This is the real answer.
+                result.package_exists = True
                 info = metadata["info"]
                 result.version = info.get("version", "N/A")
                 result.summary = info.get("summary")
@@ -362,7 +465,7 @@ async def search_packages(
                 result.license = info.get("license")
                 result.requires_python = info.get("requires_python")
                 result.package_url = info.get("package_url")
-                result.project_urls = info.get("project_urls", {})
+                result.project_urls = info.get("project_urls") or {}
 
                 if readme_content:
                     readme_req = ReadmeRequest(
@@ -396,9 +499,14 @@ async def search_packages(
             tasks = [augment_result(res) for res in ai_response.results]
             await asyncio.gather(*tasks)
 
-        # 3. Cache the augmented results
+        # 3. Cache the augmented results, after the ones that were there
+        everything = SearchResponse(
+            info={**ai_response.info, "count": len(known) + len(ai_response.results)},
+            results=[*known, *ai_response.results],
+        )
         await loop.run_in_executor(
-            None, lambda: cache_manager.cache_search_results(query, ai_response)
+            None,
+            lambda: cache_manager.cache_search_results(query, everything, search_model),
         )
         return ai_response
 
@@ -425,13 +533,17 @@ async def search_packages(
     },
     summary="Generate README.md markdown with caching",
 )
-async def generate_readme(req: ReadmeRequest = Body(...)) -> PlainTextResponse:
+async def generate_readme(
+    req: ReadmeRequest = Body(...),
+    model: ModelParam = None,
+    refresh: RefreshParam = False,
+) -> PlainTextResponse:
     """
     Generate a README.md in **Markdown** using the AI client with caching.
 
-    Subsequent requests with the same metadata will return cached results.
+    Subsequent requests with the same metadata and model return cached results.
     """
-    if not ai_client:
+    if not ai_client or not readme_client:
         raise HTTPException(
             status_code=503,
             detail="AI service is not available. Please check configuration.",
@@ -440,14 +552,17 @@ async def generate_readme(req: ReadmeRequest = Body(...)) -> PlainTextResponse:
     # Check cache first
     try:
         loop = asyncio.get_event_loop()
-        cached_readme = await loop.run_in_executor(
-            None, lambda: cache_manager.get_cached_readme(req)
-        )
-
-        if cached_readme:
+        cached_readme = None
+        readme_meta: dict[str, Any] = {}
+        if not refresh:
+            cached_readme = await loop.run_in_executor(
+                None, lambda: cache_manager.get_cached_readme(req)
+            )
             readme_meta = await loop.run_in_executor(
                 None, lambda: cache_manager.get_readme_metadata_by_name(req.name)
             )
+
+        if cached_readme and _made_by(readme_meta.get("model"), model):
             return PlainTextResponse(
                 content=cached_readme,
                 media_type="text/markdown",
@@ -461,8 +576,13 @@ async def generate_readme(req: ReadmeRequest = Body(...)) -> PlainTextResponse:
     try:
         loop = asyncio.get_event_loop()
         markdown, model_used = await loop.run_in_executor(
-            None, lambda: readme_client.generate_readme_markdown_with_model(req)
+            None, lambda: readme_client.generate_readme_markdown_with_model(req, model)
         )
+        if model_used is None:
+            # Only a placeholder. Caching it would make the failure permanent.
+            raise HTTPException(
+                status_code=502, detail="The model did not write a README. Try again."
+            )
 
         # Cache the results
         await loop.run_in_executor(
@@ -476,6 +596,8 @@ async def generate_readme(req: ReadmeRequest = Body(...)) -> PlainTextResponse:
             headers=_optional_model_headers(model_used),
         )
 
+    except HTTPException:
+        raise
     except Exception as e:
         print(f"README generation error: {e}")
         raise HTTPException(
@@ -494,12 +616,14 @@ async def generate_readme(req: ReadmeRequest = Body(...)) -> PlainTextResponse:
 )
 async def generate_package(
     payload: PackageGenerateRequest = Body(...),
+    model: ModelParam = None,
+    refresh: RefreshParam = False,
 ) -> StreamingResponse:
     """
-    Generate a package ZIP from README + metadata using the Docker Open Interpreter
-    flow in paipi.generate_package, with simple name-based caching.
+    Generate a package ZIP from README + metadata, with simple name-based caching.
 
-    Request model: PackageGenerateRequest (readme_markdown + metadata). :contentReference[oaicite:1]{index=1}
+    The model writes the files directly, unless PAIPI_GENERATOR=docker asks for
+    Open Interpreter in a container.
     """
     # We still guard on ai_client presence if you use it as a feature-flag
     if not ai_client:
@@ -511,28 +635,35 @@ async def generate_package(
     if not payload.readme_markdown:
         raise HTTPException(status_code=400, detail="readme_markdown is required")
 
-    package_name = payload.metadata.get("name", "unknown-package")
+    package_name = str(payload.metadata.get("name", "unknown-package"))
+    # The name becomes a folder and a file name.
+    if not is_valid_package_name(package_name):
+        raise HTTPException(status_code=400, detail="metadata.name is not valid")
 
     # 1) Cache check (same behavior you had)
     try:
         loop = asyncio.get_event_loop()
-        cached_zip = await loop.run_in_executor(
-            None, lambda: cache_manager.get_cached_package(package_name)
-        )
-
-        if cached_zip:
+        cached_zip = None
+        package_meta: dict[str, Any] = {}
+        if not refresh:
+            cached_zip = await loop.run_in_executor(
+                None, lambda: cache_manager.get_cached_package(package_name)
+            )
             package_meta = await loop.run_in_executor(
                 None, lambda: cache_manager.get_package_metadata_by_name(package_name)
             )
-            # What was intended here?
-            # from io import BytesIO
-            # _zip_io = BytesIO(cached_zip)
+
+        if cached_zip and (
+            config.generator == "docker" or _made_by(package_meta.get("model"), model)
+        ):
             return StreamingResponse(
                 iter([cached_zip]),
                 media_type="application/zip",
                 headers={
                     "Content-Disposition": f'attachment; filename="{package_name}.zip"',
-                    **_optional_model_headers(package_meta.get("model")),
+                    **_optional_model_headers(
+                        package_meta.get("model"), package_meta.get("tests")
+                    ),
                 },
             )
 
@@ -543,8 +674,6 @@ async def generate_package(
     try:
         # Pull options from metadata with safe fallbacks
         python_version = str(payload.metadata.get("python_version", "3.11"))
-        model_requested = payload.metadata.get("model")
-        normalized_model = _normalize_model(model_requested)
 
         # pypi_description is optional; fallback to summary/description/name
         pypi_description = (
@@ -553,6 +682,40 @@ async def generate_package(
             or payload.metadata.get("description")
             or f"Auto-generated library {package_name}"
         )
+
+        if config.generator != "docker":
+            loop = asyncio.get_event_loop()
+            package = await loop.run_in_executor(
+                None,
+                lambda: generate_package_zip(
+                    ai_client.base,
+                    name=package_name,
+                    description=str(pypi_description),
+                    readme=payload.readme_markdown,
+                    python_version=python_version,
+                    model=model,
+                ),
+            )
+            await loop.run_in_executor(
+                None,
+                lambda: cache_manager.cache_package(
+                    package_name,
+                    package.zip_bytes,
+                    package.model_used,
+                    package.tests.status,
+                ),
+            )
+            return StreamingResponse(
+                iter([package.zip_bytes]),
+                media_type="application/zip",
+                headers={
+                    "Content-Disposition": f'attachment; filename="{package_name}.zip"',
+                    **_optional_model_headers(package.model_used, package.tests.status),
+                },
+            )
+
+        # Open Interpreter talks to OpenAI itself, so it has its own model names.
+        normalized_model = _normalize_model(payload.metadata.get("model"))
 
         # Additional requirements list (optional)
         additional_requirements = payload.metadata.get("additional_requirements") or []
@@ -610,6 +773,8 @@ async def generate_package(
     except HTTPException:
         # bubble up explicit HTTP errors
         raise
+    except PackageGenerationError as e:
+        raise HTTPException(status_code=502, detail=str(e)) from e
     except Exception as e:
         print(f"Package generation error: {e}")
         raise HTTPException(
@@ -679,6 +844,7 @@ async def availability(
         "package_cached": bool(package_cached),
         "readme_model": readme_meta.get("model"),
         "package_model": package_meta.get("model"),
+        "package_tests": package_meta.get("tests"),
     }
 
 
@@ -713,6 +879,7 @@ async def availability_batch(payload: AvailabilityRequest) -> dict[str, Any]:
                 "package_cached": bool(package_cached),
                 "readme_model": readme_meta.get("model"),
                 "package_model": package_meta.get("model"),
+                "package_tests": package_meta.get("tests"),
             }
         )
     return {"items": results}
@@ -726,7 +893,12 @@ async def availability_batch(payload: AvailabilityRequest) -> dict[str, Any]:
         404: {"description": "Not found"},
     },
 )
-async def get_readme_by_name(name: str) -> PlainTextResponse:
+async def get_readme_by_name(
+    name: str,
+    render_rst: bool = Query(
+        False, description="Return HTML, still to be sanitized, if it is not Markdown"
+    ),
+) -> Response:
     """Return the most recent cached README for a package name, if present."""
     loop = asyncio.get_event_loop()
     md, readme_meta = await asyncio.gather(
@@ -737,6 +909,18 @@ async def get_readme_by_name(name: str) -> PlainTextResponse:
     )
     if not md:
         raise HTTPException(status_code=404, detail="README not found for this package")
+    if render_rst and is_rst(md):
+        try:
+            return HTMLResponse(
+                await loop.run_in_executor(None, lambda: rst_to_html(md)),
+                headers={
+                    **_optional_model_headers(readme_meta.get("model")),
+                    # Only for the page to sanitize, should someone open it directly.
+                    "Content-Security-Policy": "sandbox",
+                },
+            )
+        except Exception as e:
+            print(f"Could not render the README of {name}: {e}")
     return PlainTextResponse(
         content=md,
         media_type="text/markdown",

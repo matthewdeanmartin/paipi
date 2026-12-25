@@ -1,9 +1,31 @@
 import contextlib
+import os
+import socket
 
 import pytest
 
+# Tests must not use the developer's key or models, which .env and the system
+# keyring would otherwise supply. Set before anything imports paipi.config.
+os.environ["OPENROUTER_API_KEY"] = ""
+os.environ["OPENROUTER_MODEL"] = ""
+os.environ["OPENROUTER_MODELS"] = ""
+os.environ["PYTHON_KEYRING_BACKEND"] = "keyring.backends.null.Keyring"
+
 from paipi.cache_manager import CacheManager
 from paipi.package_cache import PackageCache
+
+
+@pytest.fixture(autouse=True)
+def no_internet(monkeypatch):
+    """Fail any test that would reach OpenRouter, PyPI or anything else outside."""
+    real = socket.getaddrinfo
+
+    def guarded(host, *args, **kwargs):
+        if host not in (None, "localhost", "127.0.0.1", "::1", b"localhost"):
+            raise OSError(f"tests must not use the network: {host}")
+        return real(host, *args, **kwargs)
+
+    monkeypatch.setattr(socket, "getaddrinfo", guarded)
 
 
 @pytest.fixture

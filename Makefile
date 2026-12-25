@@ -48,7 +48,7 @@ clean: clean-pyc clean-test
 test: uv.lock
 	@echo "Running unit tests"
 	# --cov-fail-under=48 \
-	$(VENV) pytest $(TESTS_DIR) -vv -n 2 \
+	$(VENV) pytest $(TESTS_DIR) -v -n 2 \
 	  --cov=$(PKG) --cov-report=html --cov-report=xml \
 	  --cov-branch \
 	  --junitxml=junit.xml -o junit_family=legacy \
@@ -178,6 +178,54 @@ start: uv.lock
 	$(VENV) python -m paipi start
 
 ui: app-install app-start
+
+# ---------------------------
+# https://paipi.local/ on this computer, started at sign-in (Windows)
+# ---------------------------
+.PHONY: local local-status local-restart local-remove
+
+local: uv.lock ui-bundle
+	uv run python scripts/local.py install
+
+local-status:
+	@uv run python scripts/local.py status
+
+# After changing code. Run ui-bundle first if the web UI changed.
+local-restart:
+	uv run python scripts/local.py restart
+
+local-remove:
+	uv run python scripts/local.py remove
+
+# ---------------------------
+# Home page and demo, as on https://matthewdeanmartin.github.io/paipi/
+# ---------------------------
+.PHONY: pages pages-serve demo-record
+
+pages: app-install
+	cd $(APP_DIR) && npx ng build --configuration demo
+	uv run --no-project python scripts/build_pages.py
+
+# http://localhost:8900/paipi/
+pages-serve: pages
+	uv run --no-project python scripts/serve_pages.py
+
+# Ask the model for new answers for the demo. Costs a few cents.
+demo-record: uv.lock
+	uv run python scripts/record_demo.py
+
+# ---------------------------
+# Site bench: how well the website works with a model
+# ---------------------------
+.PHONY: bench bench-stub
+
+# make bench MODELS="openai/gpt-6-luna anthropic/claude-haiku-5.5"   (costs money)
+bench:
+	$(VENV) python -m site_bench $(MODELS)
+
+# Free, no key and no network. CI runs this.
+bench-stub:
+	$(VENV) python -m site_bench --stub
 
 # ---------------------------
 # Convenience top-level goals

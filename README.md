@@ -7,9 +7,10 @@ queries OpenRouter's AI service via an OpenAI-compatible interface to generate r
 
 The query can be the same as what you use with pypi or conversational.
 
-The UI shows real packages in blue, hallucinated ones are red. Information for real packages are fetched from pypi.
-To hallucinate a README.md, click through to the detail click the generate. Once you have a readme, you can generate
-and download a package.
+**[Home page](https://matthewdeanmartin.github.io/paipi/)** · **[Try the demo](https://matthewdeanmartin.github.io/paipi/demo/)** (recorded answers, no key needed)
+
+The UI tags packages as "On PyPI" or "Idea". Information for real packages is fetched from PyPI. Open an idea to have its
+README.md written. Once it has one, you can generate and download the package.
 
 Useful logging on disk as well.
 
@@ -35,7 +36,7 @@ with real information.
 
 ## Security
 - Don't run this on the open web
-- Package generation is inside a docker container
+- Generated code is never run on your computer directly. Its tests run in a Docker container without network.
 
 ## Installation
 
@@ -52,10 +53,10 @@ To install and run UI
 ```bash
 cd paipi-app
 npm install
-ng serve -o
+npx ng serve -o
 ```
 
-To generate packages, docker desktop will need to be running.
+If Docker is running, generated packages are tested before you get them.
 
 ## Configuration
 
@@ -72,13 +73,14 @@ Required environment variables:
 Optional environment variables:
 
 - `OPENROUTER_BASE_URL`: OpenRouter API base URL (default: https://openrouter.ai/api/v1)
-- `OPENROUTER_MODEL`: Primary model/router to use (default: `openrouter/free`)
-- `OPENROUTER_MODELS`: Comma- or newline-separated model pool. PAIPI rotates starting models across requests, filters configured models against the live OpenRouter catalog at startup, and falls back through the remaining models on rate limits or provider/model availability failures.
-- `OPENROUTER_ROTATE_MODELS`: Set to `false` to always start with `OPENROUTER_MODEL` instead of round-robin rotation
-- `HOST`: Server host (default: 0.0.0.0)
+- `OPENROUTER_MODEL`: Model to use until another is picked on the website (default: `openai/gpt-6-luna`)
+- `OPENROUTER_MODELS`: Comma- or newline-separated fallbacks for rate limits and unavailable models. Models that are not in the live OpenRouter catalog are skipped. Nothing is added to this list for you.
+- `OPENROUTER_ROTATE_MODELS`: Set to `true` to start with a different model of the pool on each request (default: `false`)
+- `PAIPI_GENERATOR`: `direct` (default) asks the picked model for the package's files. If Docker is running, the package's own tests run in a container without network, and the model gets to fix failures. `docker` runs Open Interpreter in a container.
+- `HOST`: Server host (default: `127.0.0.1`, this computer only). With `0.0.0.0`, anyone on your network can use the site, and your OpenRouter credit, without signing in.
 - `PORT`: Server port (default: 8000)
 - `DEBUG`: Enable debug mode (default: false)
-- `OPENAI_API_KEY`: This is used for package generation using openinterpreter (running inside docer)
+- `OPENAI_API_KEY`: Only for `PAIPI_GENERATOR=docker`
 
 On first-run onboarding, PAIPI now fetches the current OpenRouter model catalog, shows shortlisted free/cheap text models, and lets you save a preferred model pool into your local `.env`.
 
@@ -96,10 +98,21 @@ paipi-start
 python -m paipi.main
 
 # Or with uvicorn
-uvicorn paipi.main:app --host 0.0.0.0 --port 8000
+uvicorn paipi.main:app --port 8000
 ```
 
 The web UI is served at `/` and the API is served under `/api`.
+
+### https://paipi.local/ (Windows)
+
+```bash
+make local          # name, certificate, start at sign-in
+make local-status
+make local-restart  # after changing code; run make ui-bundle first for the UI
+make local-remove
+```
+
+This adds `127.0.0.4 paipi.local` to the hosts file, makes a certificate with [mkcert](https://github.com/FiloSottile/mkcert) (run `mkcert -install` once before) and creates a hidden scheduled task. Only this computer can reach it. The log is `logs/local.log`.
 
 ### API Endpoints
 
@@ -107,12 +120,15 @@ The web UI is served at `/` and the API is served under `/api`.
 - `GET /api` - API root endpoint with basic information
 - `GET /api/health` - Health check endpoint
 - `GET /api/search?q=<query>` - Search for Python packages
+- `GET /api/models` - Default model and the models to pick from
 - `GET /api/docs` - Interactive API documentation
 - `GET /api/redoc` - Alternative API documentation
 - `POST /api/readme` - Generate README.md
 - `POST /api/generate_package` - Generate package ZIP
 - `GET /api/cache/stats` - Get cache statistics
 - `DELETE /api/cache/clear` - Clear cache
+
+Search, README and package generation also take `model=<OpenRouter id>` and `refresh=true` (skip the cache). Search takes `more=true` for results that are not among the cached ones yet.
 
 ### Search Example
 
@@ -149,6 +165,20 @@ Response format matches PyPI search API:
 ```
 
 ## Development
+
+Check how well the website works with a model (see [site_bench](site_bench/README.md)):
+
+```bash
+make bench-stub                                  # free, fake models
+make bench MODELS="openai/gpt-6-luna vendor/other"  # real ones, costs money
+```
+
+Build the home page and demo, and look at them at http://localhost:8900/paipi/:
+
+```bash
+make pages-serve
+make demo-record   # record new answers for the demo, costs a few cents
+```
 
 Check for python problems:
 

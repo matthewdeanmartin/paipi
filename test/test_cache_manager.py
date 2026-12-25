@@ -127,3 +127,33 @@ def test_generate_stub_package_creates_installable_structure(
         init_text = archive.read("demo_package/__init__.py").decode("utf-8")
         assert '__version__ = "2.0.0"' in init_text
         assert 'return f"Hello from demo-package!"' in init_text
+
+
+def test_cache_can_be_used_from_many_threads(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+
+    from paipi.models import ReadmeRequest
+
+    cache = CacheManager(cache_dir=tmp_path / "threads")
+
+    def use(i):
+        name = f"pkg-{i % 20}"
+        cache.cache_readme(ReadmeRequest(name=name), name)
+        return name, cache.get_readme_by_name(name)
+
+    with ThreadPoolExecutor(16) as pool:
+        results = list(pool.map(use, range(100)))
+    cache.close()
+    assert all(name == text for name, text in results)
+
+
+def test_searches_are_cached_for_each_model(tmp_path):
+    from paipi.models import SearchResponse
+
+    cache = CacheManager(cache_dir=tmp_path / "models")
+    cache.cache_search_results("q", SearchResponse(info={"n": 1}), "a/b")
+    assert cache.get_cached_search("Q", "a/b").info == {"n": 1}
+    assert cache.get_cached_search("q", "c/d") is None
+    assert cache.get_cached_search("q") is None
+    assert cache.get_search_history()[0]["model"] == "a/b"
+    cache.close()

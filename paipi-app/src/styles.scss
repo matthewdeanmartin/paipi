@@ -1,0 +1,48 @@
+/*
+ * PAIPI on the U.S. Web Design System, as compact as pypi.org.
+ *
+ * USWDS compiles its colors in, so the parts that need one get it here again, from
+ * the CSS variables in _colors.scss. Never use a fixed color in this file.
+ */
+@use 'uswds-core' with (
+  $theme-show-notifications: false,
+  $theme-show-compile-warnings: false,
+  $theme-image-path: '/uswds/img',
+  $theme-font-path: '/uswds/fonts',
+  $theme-font-type-serif: false,
+  $theme-font-role-heading: 'sans',
+  $theme-font-role-alt: 'sans',
+  $theme-font-weight-light: false,
+  $theme-font-weight-semibold: 600,
+  $theme-body-font-size: 'xs',
+  $theme-body-line-height: 4,
+  $theme-h1-font-size: 'lg',
+  $theme-h2-font-size: 'md',
+  $theme-h3-font-size: 'sm',
+  $theme-h4-font-size: 'xs',
+  $theme-heading-margin-top: 1.1em,
+  $theme-paragraph-margin-top: 0.65em,
+  $theme-text-measure: 6,
+  $theme-focus-width: 2px,
+  $theme-grid-container-max-width: 'desktop-lg',
+  $theme-global-link-styles: true,
+  $theme-style-body-element: true
+);
+@use 'colors';
+@forward 'uswds-fonts';
+@forward 'uswds-elements';
+@forward 'usa-layout-grid';
+@forward 'usa-skipnav';
+@forward 'usa-icon';
+@forward 'usa-link';
+@forward 'usa-input';
+@forward 'usa-search';
+@forward 'usa-button';
+@forward 'usa-button-group';
+@forward 'usa-collection';
+@forward 'usa-breadcrumb';
+@forward 'usa-tag';
+@forward 'usa-alert';
+@forward 'usa-prose';
+@forward 'usa-table';
+@forward 'app';

@@ -33,6 +33,9 @@ jobs:
         run: make ui-bundle
       - name: Run tests
         run: uv run make test
+      # Uses the built website with fake models, so it needs no API key.
+      - name: Site bench (stub models)
+        run: uv run make bench-stub
 
 #      - name: Upload coverage reports to Codecov
 #        uses: codecov/codecov-action@v7.1.1

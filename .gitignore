@@ -212,3 +212,5 @@ paipi_cache.db
 .idea
 junit.xml
 /paipi/static/
+/bench_results/
+/pages/

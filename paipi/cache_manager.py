@@ -7,7 +7,10 @@ from __future__ import annotations
 import hashlib
 import json
 import sqlite3
+import threading
 import zipfile
+from collections.abc import Callable
+from functools import wraps
 from io import BytesIO
 from pathlib import Path
 from typing import Any, cast
@@ -17,11 +20,28 @@ from pydantic import ValidationError
 from .models import ReadmeRequest, SearchResponse
 
 
+def _locked[**P, R](method: Callable[P, R]) -> Callable[P, R]:
+    """
+    Let one thread at a time use the shared connection.
+
+    A search checks its results in parallel, and SQLite connections cannot be used
+    by two threads at once: calls fail or return another call's rows.
+    """
+
+    @wraps(method)
+    def wrapper(*args: P.args, **kwargs: P.kwargs) -> R:
+        with args[0]._lock:  # type: ignore[attr-defined]
+            return method(*args, **kwargs)
+
+    return wrapper
+
+
 class CacheManager:
     """Manages caching for search results, READMEs, and packages."""
 
     def __init__(self, cache_dir: Path = Path("pypi_cache")) -> None:
         """Initialize cache manager with database and file storage."""
+        self._lock = threading.RLock()
         self.cache_dir = cache_dir
         self.cache_dir.mkdir(exist_ok=True)
 
@@ -108,6 +128,7 @@ class CacheManager:
                 """)
 
             self._ensure_column("readme_cache", "readme_model", "TEXT")
+            self._ensure_column("package_cache", "package_tests", "TEXT")
             self._ensure_column(
                 "package_cache", "package_model", "TEXT NOT NULL DEFAULT ''"
             )
@@ -132,10 +153,15 @@ class CacheManager:
 
         cursor.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
 
-    def _generate_query_key(self, query: str) -> str:
-        """Generate a cache key from search query (lowercase, stripped, order preserved)."""
+    def _generate_query_key(self, query: str, model: str | None = None) -> str:
+        """
+        Generate a cache key from search query (lowercase, stripped, order preserved).
+
+        Each model imagines different packages, so each has its own results. Entries
+        from before models could be picked have no model in their key.
+        """
         normalized_query = query.lower().strip()
-        return normalized_query
+        return f"{normalized_query}\n{model}" if model else normalized_query
 
     def _generate_readme_hash(self, request: ReadmeRequest) -> str:
         """Generate a hash from README request for caching."""
@@ -152,12 +178,15 @@ class CacheManager:
 
     # Search results caching
 
-    def get_cached_search(self, query: str) -> SearchResponse | None:
+    @_locked
+    def get_cached_search(
+        self, query: str, model: str | None = None
+    ) -> SearchResponse | None:
         """Get cached search results for a query."""
         if not self._connection:
             return None
 
-        query_key = self._generate_query_key(query)
+        query_key = self._generate_query_key(query, model)
 
         try:
             cursor = self._connection.cursor()
@@ -176,12 +205,15 @@ class CacheManager:
 
         return None
 
-    def cache_search_results(self, query: str, response: SearchResponse) -> None:
+    @_locked
+    def cache_search_results(
+        self, query: str, response: SearchResponse, model: str | None = None
+    ) -> None:
         """Cache search results for a query."""
         if not self._connection:
             return
 
-        query_key = self._generate_query_key(query)
+        query_key = self._generate_query_key(query, model)
 
         try:
             cursor = self._connection.cursor()
@@ -202,6 +234,7 @@ class CacheManager:
         except (sqlite3.Error, json.JSONDecodeError) as e:
             print(f"Error caching search results: {e}")
 
+    @_locked
     def get_all_cached_searches(self) -> list[SearchResponse]:
         """Get all cached search results for empty/blank queries."""
         if not self._connection:
@@ -232,6 +265,7 @@ class CacheManager:
 
     # README caching
 
+    @_locked
     def get_cached_readme(self, request: ReadmeRequest) -> str | None:
         """Get cached README for a request."""
         if not self._connection:
@@ -255,6 +289,7 @@ class CacheManager:
 
         return None
 
+    @_locked
     def cache_readme(
         self,
         request: ReadmeRequest,
@@ -295,6 +330,7 @@ class CacheManager:
             print(f"Error caching README: {e}")
 
     # Convenience lookups by package name (no request hash required)
+    @_locked
     def has_readme_by_name(self, package_name: str) -> bool:
         """Return True if we have a cached README for this package name."""
         if not self._connection:
@@ -310,6 +346,7 @@ class CacheManager:
             print(f"Error checking README by name: {e}")
             return False
 
+    @_locked
     def get_readme_by_name(self, package_name: str) -> str | None:
         """Return the most recent README markdown by package name, if present."""
         if not self._connection:
@@ -332,6 +369,7 @@ class CacheManager:
             print(f"Error fetching README by name: {e}")
             return None
 
+    @_locked
     def get_readme_metadata_by_name(self, package_name: str) -> dict[str, Any]:
         """Return metadata for the most recent cached README by package name."""
         if not self._connection:
@@ -355,6 +393,7 @@ class CacheManager:
             print(f"Error fetching README metadata by name: {e}")
             return {}
 
+    @_locked
     def list_readme_packages(self) -> list[dict[str, Any]]:
         """Return list of packages for which we have cached READMEs."""
         if not self._connection:
@@ -375,6 +414,7 @@ class CacheManager:
 
     # Package caching
 
+    @_locked
     def get_cached_package(self, package_name: str) -> bytes | None:
         """Get cached package ZIP bytes."""
         if not self._connection:
@@ -404,6 +444,7 @@ class CacheManager:
 
         return None
 
+    @_locked
     def has_package_by_name(self, package_name: str) -> bool:
         """True if a package ZIP is cached (and file exists)."""
         if not self._connection:
@@ -423,6 +464,7 @@ class CacheManager:
             return False
 
     # --- Search history ---
+    @_locked
     def get_search_history(self) -> list[dict[str, Any]]:
         """Return list of prior searches with created_at and lightweight counts."""
         if not self._connection:
@@ -430,27 +472,39 @@ class CacheManager:
         try:
             c = self._connection.cursor()
             c.execute("""
-                SELECT original_query, results_json, created_at
+                SELECT original_query, results_json, created_at, query_key
                 FROM search_cache
                 ORDER BY datetime(created_at) DESC
                 """)
             rows = c.fetchall()
             out: list[dict[str, Any]] = []
-            for q, res_json, ts in rows:
+            for q, res_json, ts, key in rows:
                 count = 0
                 try:
                     data = json.loads(res_json)
                     count = len(data.get("results", []))
                 except json.JSONDecodeError:
                     pass
-                out.append({"query": q, "count": count, "created_at": ts})
+                out.append(
+                    {
+                        "query": q,
+                        "count": count,
+                        "created_at": ts,
+                        "model": key.partition("\n")[2] or None,
+                    }
+                )
             return out
         except sqlite3.Error as e:
             print(f"Error retrieving search history: {e}")
             return []
 
+    @_locked
     def cache_package(
-        self, package_name: str, zip_bytes: bytes, model_used: str | None = None
+        self,
+        package_name: str,
+        zip_bytes: bytes,
+        model_used: str | None = None,
+        tests: str | None = None,
     ) -> None:
         """Cache package ZIP bytes to file and database."""
         if not self._connection:
@@ -469,10 +523,10 @@ class CacheManager:
             cursor.execute(
                 """
                 INSERT OR REPLACE INTO package_cache 
-                (package_name, zip_path, package_model) 
-                VALUES (?, ?, ?)
+                (package_name, zip_path, package_model, package_tests)
+                VALUES (?, ?, ?, ?)
             """,
-                (package_name, str(zip_path), model_used or ""),
+                (package_name, str(zip_path), model_used or "", tests),
             )
 
             self._connection.commit()
@@ -481,6 +535,7 @@ class CacheManager:
         except (sqlite3.Error, OSError) as e:
             print(f"Error caching package: {e}")
 
+    @_locked
     def get_package_metadata_by_name(self, package_name: str) -> dict[str, Any]:
         """Return metadata for a cached package ZIP by package name."""
         if not self._connection:
@@ -489,7 +544,7 @@ class CacheManager:
             c = self._connection.cursor()
             c.execute(
                 """
-                SELECT package_model, created_at
+                SELECT package_model, created_at, package_tests
                 FROM package_cache
                 WHERE package_name = ?
                 LIMIT 1
@@ -499,7 +554,7 @@ class CacheManager:
             row = c.fetchone()
             if not row:
                 return {}
-            return {"model": row[0] or None, "created_at": row[1]}
+            return {"model": row[0] or None, "created_at": row[1], "tests": row[2]}
         except sqlite3.Error as e:
             print(f"Error fetching package metadata by name: {e}")
             return {}
@@ -631,6 +686,7 @@ SOFTWARE.
 
         return zip_bytes
 
+    @_locked
     def clear_cache(self, cache_type: str | None = None) -> None:
         """Clear cache entries. If cache_type is None, clears all caches."""
         if not self._connection:
@@ -654,6 +710,7 @@ SOFTWARE.
         except sqlite3.Error as e:
             print(f"Error clearing cache: {e}")
 
+    @_locked
     def get_cache_stats(self) -> dict[str, int]:
         """Get cache statistics."""
         if not self._connection:
@@ -681,6 +738,7 @@ SOFTWARE.
             print(f"Error getting cache stats: {e}")
             return {"search": 0, "readme": 0, "package": 0}
 
+    @_locked
     def close(self) -> None:
         """Close database connection."""
         if self._connection:

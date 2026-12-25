@@ -5,6 +5,7 @@ PyPI Scraper client for fetching package metadata from the official JSON API.
 from __future__ import annotations
 
 import logging
+import os
 from typing import Any, cast
 
 import httpx2
@@ -30,7 +31,7 @@ class PypiScraper:
 
     def __init__(self) -> None:
         """Initialize the scraper client."""
-        self.base_url = "https://pypi.org/pypi"
+        self.base_url = os.getenv("PAIPI_PYPI_URL", "https://pypi.org/pypi")
         self.timeout = 30.0
 
     def _build_metadata_url(self, package_name: str, version: str | None = None) -> str:

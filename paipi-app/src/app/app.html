@@ -1,158 +1,182 @@
-<!-- Main Application Container -->
-<div class="pypi-shell font-sans">
-  <!-- Hero / Header -->
-  <header class="bg-sky-700 text-white shadow">
-    <div class="pypi-container py-6 md:py-8">
-      <div class="flex items-center justify-between gap-4 mb-4 md:mb-6">
-        <div class="flex items-center gap-3">
-          <!-- Simple PyPI-like cube logo -->
-          <div class="flex items-center justify-center w-10 h-10 rounded bg-sky-500">
-            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" class="w-7 h-7 text-yellow-300">
-              <path fill="currentColor"
-                    d="M139.23 219.88a12.12 12.12 0 0 1-13-5.22l-37-64.14a12 12 0 0 1 10.4-18.4l64.09 37a12 12 0 0 1-5.21 23l-3.21.54l-11.89-20.6l10.4-6a12 12 0 0 1 15.21-1.22a12.06 12.06 0 0 1 4 14.61l-24.46 42.37a12 12 0 0 1-5.13 7.06Zm-16.11-99.76l-37-64.14a12 12 0 0 1 10.4-18.4l64.09 37a12 12 0 0 1-5.21 23l-3.21.54l-11.89-20.6l10.4-6a12 12 0 1 1 10.4 20.8l-37 21.36a12 12 0 0 1-15-2.56Z M232 128a104 104 0 1 1-104-104a104.11 104.11 0 0 1 104 104Zm-16 0a88 88 0 1 0-88 88a88.1 88.1 0 0 0 88-88Z"/>
-            </svg>
-          </div>
-          <div>
-            <h1 class="text-3xl md:text-4xl font-bold tracking-tight">
-              PAIPI
-            </h1>
-            <p class="text-sm md:text-base text-sky-100">
-              Find, inspect and scaffold Python packages with AI
-            </p>
-          </div>
-        </div>
+<a class="usa-skipnav" href="#main">Skip to main content</a>
 
-        <!-- Small “status” chip like PyPI counters -->
-        <div class="hidden sm:flex flex-col items-end text-xs text-sky-100/80">
-          <span>Backed by PAIPI API</span>
-          <span class="opacity-80">Local host: 127.0.0.1:8080</span>
-        </div>
+@if (demo) {
+  <div class="demo-note">
+    <div class="wrap">
+      <strong>Demo.</strong> It replays answers recorded on {{ demo.recorded }}, and asks no model.
+      <a href="https://github.com/matthewdeanmartin/paipi#installation">Run it yourself</a> to
+      search for anything. <a href="../">About PAIPI</a>
+    </div>
+  </div>
+}
+<header class="site-header">
+  <div class="wrap">
+    <a class="logo" [href]="link({})" (click)="go($event, {})">
+      <svg viewBox="0 0 32 32" aria-hidden="true">
+        <path fill="var(--highlight)" d="M16 2 29 9 16 16 3 9z" />
+        <path fill="currentColor" opacity=".85" d="M3 11l12 6.500V30L3 23z" />
+        <path fill="currentColor" opacity=".55" d="M29 11l-12 6.500V30l12-7z" />
+      </svg>
+      PAIPI
+    </a>
+    <form class="usa-search usa-search--small" role="search" (submit)="onSearch($event)">
+      <label class="usa-sr-only" for="search">Search for packages</label>
+      <input
+        #searchBox
+        id="search"
+        class="usa-input"
+        type="search"
+        name="search"
+        [(ngModel)]="query"
+        placeholder="Type '/' to describe or name a package" />
+      <button class="usa-button" type="submit" aria-label="Search">
+        <svg class="usa-icon" aria-hidden="true"><use href="uswds/img/sprite.svg#search"></use></svg>
+      </button>
+    </form>
+    <div class="header-tools">
+      <app-model-picker />
+      <app-display-settings />
+    </div>
+  </div>
+</header>
+
+@if (selected(); as pkg) {
+  <app-package-detail
+    [package]="pkg"
+    [model]="pickedModel()"
+    [backLink]="link({ q: place().q, model: place().model })"
+    [query]="place().q ?? ''"
+    (back)="go($event, { q: place().q, model: place().model })"
+    (readmeGenerated)="onReadmeGenerated($event)" />
+} @else {
+  <main id="main" class="wrap">
+    @if (!searched()) {
+      <div class="start">
+        <section>
+          <h1>Find a Python package, or have one written</h1>
+          <p>
+            Describe what you need, or type a name. A language model suggests packages, and each is
+            checked against PyPI. Some of its ideas do not exist yet. It can write the small ones.
+          </p>
+          <ul>
+            @for (q of examples; track q) {
+              <li>
+                <a
+                  class="usa-link"
+                  [href]="link({ q, model: pickedModel() })"
+                  (click)="go($event, { q, model: pickedModel() })"
+                  >{{ q }}</a
+                >
+              </li>
+            }
+          </ul>
+        </section>
+        @if (history().length && !demo) {
+          <section>
+            <h2>Recent searches</h2>
+            <ul>
+              @for (item of history(); track $index) {
+                <li>
+                  <a
+                    class="usa-link"
+                    [href]="link({ q: item.query, model: item.model })"
+                    (click)="go($event, { q: item.query, model: item.model })"
+                    >{{ item.query }}</a
+                  >
+                  <span class="muted">{{ item.count }}</span>
+                </li>
+              }
+            </ul>
+          </section>
+        }
       </div>
-
-      <!-- Search bar sits in the hero, like PyPI -->
-      @if (!selectedPackage()) {
-        <form (submit)="onSearch($event)" class="w-full">
-          <div
-            class="relative max-w-3xl mx-auto">
-            <input
-              [(ngModel)]="query"
-              name="search-query"
-              type="search"
-              class="w-full pl-11 pr-4 py-3 md:py-3.5 rounded-md bg-white text-slate-900 border border-slate-300 shadow-sm focus:outline-none focus:ring-2 focus:ring-sky-400 focus:border-sky-400 placeholder:text-slate-400"
-              placeholder="Type '/' or search for packages, e.g. &quot;http clients&quot;, &quot;terminal text editors&quot;…" />
-            <div class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
-              <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none"
-                   stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <circle cx="11" cy="11" r="8"></circle>
-                <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
-              </svg>
-            </div>
-          </div>
-        </form>
-      }
-    </div>
-  </header>
-
-  <!-- MAIN CONTENT -->
-  <main class="flex-1 py-6 md:py-8">
-    <div class="pypi-container max-w-5xl">
-      @if (selectedPackage()) {
-        <!-- DETAIL VIEW -->
-        <app-package-detail
-          [package]="selectedPackage()!"
-          (close)="handleCloseDetailView()"
-          (readmeGenerated)="handleReadmeGenerated($event)"
-        />
-      } @else {
-        <!-- Search / Results region -->
-
-        @if (isLoading()) {
-          <div class="flex flex-col items-center justify-center text-slate-500 mt-10">
-            <svg class="animate-spin h-7 w-7 text-sky-600 mb-3" xmlns="http://www.w3.org/2000/svg" fill="none"
-                 viewBox="0 0 24 24">
-              <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
-              <path class="opacity-75" fill="currentColor"
-                    d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-            </svg>
-            <p>Searching for “{{ lastQuery() }}”&hellip;</p>
-          </div>
-        }
-
-        @if (error()) {
-          <div class="pypi-card border-rose-200 bg-rose-50 text-rose-800 px-4 py-3 text-sm mt-8" role="alert">
-            <strong class="font-semibold">An error occurred:</strong>
-            <span class="ml-2">{{ error() }}</span>
-          </div>
-        }
-
-        @if (!isLoading() && !error() && searchPerformed()) {
-          @if (searchResults().length > 0) {
-            <div class="flex flex-col gap-4 mt-6">
-              <p class="text-sm text-slate-600">
-                Showing {{ searchResults().length }} result{{ searchResults().length === 1 ? '' : 's' }}
-                for “{{ lastQuery() }}”.
-              </p>
-              @if (searchModel()) {
-                <p class="text-xs text-slate-500">
-                  Search model: <span class="font-medium text-slate-700">{{ searchModel() }}</span>
-                  @if (searchModelsTried().length > 1) {
-                    <span class="ml-1">
-                      (tried {{ searchModelsTried().join(' -> ') }})
-                    </span>
-                  }
-                </p>
+    } @else {
+      <h1 class="usa-sr-only">Search results</h1>
+      @if (loading()) {
+        <p class="busy" role="status">Asking for “{{ place().q }}”. This takes about 10 seconds.</p>
+      } @else if (results().length) {
+        <div class="toolbar">
+          <ul class="usa-button-group usa-button-group--segmented" aria-label="Show">
+            @for (f of filters(); track f.id) {
+              <li class="usa-button-group__item">
+                <button
+                  type="button"
+                  class="usa-button usa-button--outline"
+                  [attr.aria-pressed]="filter() === f.id"
+                  (click)="filter.set(f.id)">
+                  {{ f.name }} {{ f.count }}
+                </button>
+              </li>
+            }
+          </ul>
+          @if (searchModel()) {
+            <p class="muted">
+              By {{ searchModel() }}
+              @if (modelsTried().length > 1) {
+                (tried {{ modelsTried().join(', ') }})
               }
-
-              @for (pkg of searchResults(); track pkg.name) {
-                <div
-                  (click)="handleSelectPackage(pkg)"
-                  class="pypi-card pypi-card-hover p-5 cursor-pointer">
-                  <div class="flex flex-col sm:flex-row justify-between items-baseline gap-2">
-                        <span class="text-lg md:text-xl font-semibold"
-                              [class.pypi-danger]="!pkg.package_exists"
-                              [class.pypi-success]="pkg.package_exists">
-                          {{ pkg.name }}
-                        </span>
-                    <span class="pypi-badge flex-shrink-0">
-                      {{ pkg.version }}
-                    </span>
-                  </div>
-                  <p class="mt-1.5 text-sm text-slate-700">
-                    {{ pkg.summary }}
-                  </p>
-                  <p class="mt-1 text-xs text-slate-500">
-                    @if (pkg.package_exists) {
-                      Exists on PyPI
-                    } @else {
-                      Suggested name (not on PyPI)
-                    }
-                  </p>
-                </div>
-              }
-            </div>
-          } @else {
-            <!-- No Results State -->
-            <div class="pypi-card text-center text-slate-600 mt-10 px-6 py-8">
-              <p class="text-lg font-medium mb-1">
-                No results found for “{{ lastQuery() }}”.
-              </p>
-              <p class="text-sm">
-                Try another search term, or be more general.
-              </p>
-            </div>
+            </p>
           }
-        } @else if (!isLoading() && !searchPerformed()) {
-          <!-- Initial Welcome State -->
-          <div class="pypi-card mt-10 px-6 py-8 text-center text-slate-600">
-            <p class="text-lg font-medium mb-2">
-              Search PyPI using AI’s knowledge.
-            </p>
-            <p class="text-sm">
-              Describe what you need&mdash;for example, “async http clients” or “terminal markdown viewer”&mdash;and PAIPI will suggest matching packages.
-            </p>
+        </div>
+        <ul class="usa-collection usa-collection--condensed">
+          @for (pkg of shown(); track pkg.name) {
+            <li class="usa-collection__item">
+              <div class="usa-collection__body">
+                <h2 class="usa-collection__heading">
+                  <a
+                    class="usa-link"
+                    [href]="link(packageLink(pkg))"
+                    (click)="go($event, packageLink(pkg))"
+                    >{{ pkg.name }}</a
+                  >
+                  @if (pkg.package_exists) {
+                    <span class="version">{{ pkg.version }}</span>
+                    <span class="usa-tag tag-real">On PyPI</span>
+                  } @else {
+                    <span class="usa-tag tag-idea">Idea</span>
+                  }
+                </h2>
+                <p class="usa-collection__description">{{ pkg.summary }}</p>
+              </div>
+            </li>
+          }
+        </ul>
+        @if (place().q) {
+          <div class="more">
+            @if (loadingMore()) {
+              <p class="busy" role="status">Asking for more.</p>
+            } @else {
+              <div class="actions">
+                <button type="button" class="usa-button" (click)="onMore()">More</button>
+                <button type="button" class="usa-button usa-button--outline" (click)="onSearchAgain()">
+                  Start over
+                </button>
+              </div>
+            }
           </div>
         }
+      } @else if (!error()) {
+        <p>Nothing found for “{{ place().q }}”.</p>
       }
-    </div>
+      @if (error()) {
+        <div class="usa-alert usa-alert--error usa-alert--slim" role="alert">
+          <div class="usa-alert__body">
+            <p class="usa-alert__text">{{ error() }}</p>
+          </div>
+        </div>
+      }
+    }
   </main>
-</div>
+}
+
+<footer class="site-footer">
+  <div class="wrap">
+    @if (demo) {
+      <a class="usa-link" href="https://github.com/matthewdeanmartin/paipi">GitHub</a>
+    } @else {
+      <a class="usa-link" href="/api/docs">API</a>
+    }
+    <a class="usa-link" href="https://pypi.org/">PyPI</a>
+    <span class="muted">Ideas and generated code come from a language model. Read them first.</span>
+  </div>
+</footer>

@@ -12,6 +12,8 @@ This version implements a new workflow:
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
+
 from openai import OpenAI
 
 from .cache_manager import cache_manager
@@ -53,7 +55,12 @@ class OpenRouterClientSearch:
         self.base = OpenRouterClientBase(api_key, base_url)
 
     def _generate_package_name_candidates(
-        self, query: str, limit: int, max_iterations: int = 5
+        self,
+        query: str,
+        limit: int,
+        max_iterations: int = 5,
+        model: str | None = None,
+        exclude: list[str] | None = None,
     ) -> tuple[list[str], str | None, list[str]]:
         """
         Iteratively asks the LLM to generate a list of relevant package names.
@@ -62,12 +69,15 @@ class OpenRouterClientSearch:
             query: The user's search query.
             limit: The target number of package names to generate.
             max_iterations: A safeguard to prevent infinite loops.
+            model: The model to ask first.
+            exclude: Names that were shown before and must not come again.
 
         Returns:
             A list of unique, cleaned package name strings.
         """
         found_packages: list[str] = []
-        found_package_names: set[str] = set()
+        seen = list(exclude or [])
+        found_package_names = {canonicalize_package_name(name) for name in seen}
         iteration = 0
         model_used: str | None = None
         attempted_models: list[str] = []
@@ -76,7 +86,8 @@ class OpenRouterClientSearch:
                 "role": "system",
                 "content": (
                     "You are a helpful assistant expert in Python packages. "
-                    "Your task is to suggest relevant PyPI package names based on a query. "
+                    "Your task is to suggest relevant PyPI package names based on a query, "
+                    "both real ones and ones that nobody has written yet but should. "
                     "Return only a plain text list, with one package name per line."
                 ),
             },
@@ -87,10 +98,16 @@ class OpenRouterClientSearch:
             num_needed = limit - len(found_packages)
 
             prompt = f'Based on the query "{query}", suggest {num_needed} relevant Python package names.'
-            if found_packages:
+            prompt += (
+                "\n\nAbout two thirds should be real packages on PyPI. The rest should be "
+                "packages that do not exist but ought to: specific, believable names for "
+                "exactly the library this person hopes to find. Put the best matches first, "
+                "mix both kinds, and do not mark which is which."
+            )
+            if seen or found_packages:
                 prompt += (
                     "\n\nAvoid suggesting the following packages that have already been found: "
-                    f"{', '.join(sorted(list(found_packages)))}"
+                    f"{', '.join(sorted([*seen, *found_packages]))}"
                 )
             prompt += "\n\nReturn only the package names, one per line."
 
@@ -107,7 +124,8 @@ class OpenRouterClientSearch:
                 response = self.base.create_chat_completion(
                     messages=messages,  # type: ignore
                     temperature=0.6,
-                    max_tokens=1000,
+                    max_tokens=4000,
+                    preferred_model=model,
                 )
                 content = response.content
                 model_used = response.model_used
@@ -161,7 +179,11 @@ class OpenRouterClientSearch:
         return found_packages[:limit], model_used, attempted_models
 
     def _generate_metadata_for_fake_packages(
-        self, package_names: list[str], query: str, batch_size: int = 3
+        self,
+        package_names: list[str],
+        query: str,
+        batch_size: int = 3,
+        model: str | None = None,
     ) -> tuple[dict[str, SearchResult], list[str]]:
         """
         Generates full, realistic-looking metadata for a list of non-existent package names.
@@ -179,6 +201,26 @@ class OpenRouterClientSearch:
 
         generated_results: dict[str, SearchResult] = {}
         metadata_models_used: list[str] = []
+
+        if len(package_names) > batch_size:
+            batches = [
+                package_names[i : i + batch_size]
+                for i in range(0, len(package_names), batch_size)
+            ]
+            with ThreadPoolExecutor(max_workers=4) as pool:
+                parts = pool.map(
+                    lambda batch: self._generate_metadata_for_fake_packages(
+                        batch, query, batch_size, model
+                    ),
+                    batches,
+                )
+                for results_part, models_part in parts:
+                    generated_results.update(results_part)
+                    metadata_models_used.extend(
+                        m for m in models_part if m not in metadata_models_used
+                    )
+            return generated_results, metadata_models_used
+
         for i in range(0, len(package_names), batch_size):
             batch = package_names[i : i + batch_size]
             requested_by_normalized = {
@@ -193,16 +235,19 @@ class OpenRouterClientSearch:
                         {
                             "role": "system",
                             "content": (
-                                "You are a helpful assistant that knows about Python packages. "
-                                "You will be given names of packages that DO NOT exist. "
-                                "Your task is to generate realistic-looking PyPI metadata for them. "
+                                "You plan small, useful Python packages. "
+                                "You will be given names of packages that are about to be written. "
+                                "Your task is to write the PyPI metadata each will be published with. "
+                                "Say concretely what it does, as its author would. Never call it "
+                                "fictional, hypothetical, a placeholder or an example. "
                                 "Return the data in the exact JSON format requested."
                             ),
                         },
                         {"role": "user", "content": prompt},
                     ],
                     temperature=0.7,
-                    max_tokens=4000,
+                    max_tokens=6000,
+                    preferred_model=model,
                 )
                 content = response.content
                 if response.model_used not in metadata_models_used:
@@ -213,7 +258,7 @@ class OpenRouterClientSearch:
                 if not content:
                     continue
 
-                data = self.base.parse_and_repair_json(content)
+                data = self.base.parse_and_repair_json(content, model)
                 results = data.get("results", [])
                 if not isinstance(results, list):
                     llm_logger.warning(
@@ -277,6 +322,10 @@ class OpenRouterClientSearch:
                         result = SearchResult(**normalized_item)
                         # Mark as non-existent but with generated data
                         result.package_exists = False
+                        # Any address would be made up, and could be somebody's.
+                        result.author = result.author_email = None
+                        result.home_page = result.package_url = None
+                        result.project_urls = {}
                         result.search_model = response.model_used
                         generated_results[requested_name] = result
                     except Exception as e:
@@ -293,13 +342,21 @@ class OpenRouterClientSearch:
 
         return generated_results, metadata_models_used
 
-    def search_packages(self, query: str, limit: int = 20) -> SearchResponse:
+    def search_packages(
+        self,
+        query: str,
+        limit: int = 20,
+        model: str | None = None,
+        exclude: list[str] | None = None,
+    ) -> SearchResponse:
         """
         Search for Python packages using a multi-step AI-driven process.
 
         Args:
             query: Search query for Python packages.
             limit: Maximum number of results to return.
+            model: The model to ask first. None means the configured default.
+            exclude: Names that were shown before and must not come again.
 
         Returns:
             SearchResponse containing a mix of real and AI-generated package results,
@@ -307,10 +364,22 @@ class OpenRouterClientSearch:
         """
         # Step 1: Generate a list of candidate package names
         candidate_names, candidate_model, attempted_models = (
-            self._generate_package_name_candidates(query, limit)
+            self._generate_package_name_candidates(
+                query, limit, model=model, exclude=exclude
+            )
         )
         if not candidate_names:
-            return SearchResponse(info={"query": query, "count": 0}, results=[])
+            raise SearchGenerationError(
+                f"{candidate_model or 'The model'} did not return any usable package names."
+            )
+
+        # Someone who types a name wants to see that name, real or not.
+        if is_valid_package_name(query) and not exclude:
+            wanted = canonicalize_package_name(query)
+            others = [
+                n for n in candidate_names if canonicalize_package_name(n) != wanted
+            ]
+            candidate_names = [query.strip(), *others][:limit]
 
         # Step 2: Separate real and fake packages
         real_package_names = []
@@ -327,7 +396,9 @@ class OpenRouterClientSearch:
 
         # Step 3: Generate metadata for the fake packages in batches
         fake_package_metadata, metadata_models_used = (
-            self._generate_metadata_for_fake_packages(fake_package_names, query)
+            self._generate_metadata_for_fake_packages(
+                fake_package_names, query, model=model
+            )
         )
 
         # Step 4: Combine results, preserving original order
@@ -349,6 +420,18 @@ class OpenRouterClientSearch:
             elif name in fake_package_metadata:
                 # For fake packages, use the generated metadata
                 final_results.append(fake_package_metadata[name])
+            else:
+                # The model named it but did not describe it. Keep the idea.
+                final_results.append(
+                    SearchResult(
+                        name=name,
+                        version="0.1.0",
+                        package_exists=False,
+                        readme_cached=cache_manager.has_readme_by_name(name),
+                        package_cached=cache_manager.has_package_by_name(name),
+                        search_model=candidate_model,
+                    )
+                )
 
         return SearchResponse(
             info={
@@ -365,8 +448,8 @@ class OpenRouterClientSearch:
         """Build the prompt for the AI to generate metadata for non-existent packages."""
         package_list_str = "\n".join(f"- {name}" for name in package_names)
         return f"""
-The following Python packages related to "{query}" do not exist.
-Please generate realistic PyPI metadata for them:
+The following Python packages are about to be written, for people who search for "{query}".
+Please write their PyPI metadata:
 {package_list_str}
 
 Return the data in this exact JSON format, with one entry for each requested package:
@@ -375,12 +458,8 @@ Return the data in this exact JSON format, with one entry for each requested pac
         {{
             "name": "package-name",
             "version": "1.0.0",
-            "description": "Brief, plausible description of what the package might do.",
+            "description": "What the package does and how, in two or three concrete sentences.",
             "summary": "One-line summary",
-            "author": "Generated Author",
-            "author_email": "author@example.com",
-            "home_page": "https://github.com/author/package-name",
-            "package_url": "https://pypi.org/project/package-name/",
             "keywords": "keyword1, keyword2",
             "license": "MIT",
             "classifiers": [
@@ -389,11 +468,7 @@ Return the data in this exact JSON format, with one entry for each requested pac
                 "License :: OSI Approved :: MIT License",
                 "Programming Language :: Python :: 3"
             ],
-            "requires_python": ">=3.8",
-            "project_urls": {{
-                "Homepage": "https://github.com/author/package-name",
-                "Repository": "https://github.com/author/package-name"
-            }}
+            "requires_python": ">=3.10"
         }}
     ]
 }}

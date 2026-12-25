@@ -141,7 +141,7 @@ def test_search_packages_full_flow(client, test_caches):
         side_effect=[mock_resp_names, mock_resp_meta]
     )
 
-    response = client.search_packages("query", limit=2)
+    response = client.search_packages("a query", limit=2)
 
     assert len(response.results) == 2
     assert [r.name for r in response.results] == ["pkg1", "pkg2"]
@@ -170,3 +170,29 @@ def test_generate_package_name_candidates_raises_real_api_error(client):
         match="No endpoints found for anthropic/claude-3.5-sonnet.",
     ):
         client._generate_package_name_candidates("bad config", limit=3)
+
+
+def test_a_typed_name_comes_first_even_if_nobody_made_it(client):
+    names = MagicMock(model="a/b")
+    names.choices[0].message.content = "other\nmy_lib"
+    metadata = MagicMock(model="a/b")
+    metadata.choices[0].message.content = (
+        '{"results": [{"name": "my-lib", "version": "1"},'
+        ' {"name": "other", "version": "1"}]}'
+    )
+    client.base.client.chat.completions.create = MagicMock(
+        side_effect=[names, metadata]
+    )
+
+    response = client.search_packages("my-lib", limit=2)
+
+    assert [r.name for r in response.results] == ["my-lib", "other"]
+
+
+def test_no_names_is_an_error(client):
+    empty = MagicMock(model="a/b")
+    empty.choices[0].message.content = ""
+    client.base.client.chat.completions.create = MagicMock(return_value=empty)
+
+    with pytest.raises(SearchGenerationError, match="did not return any"):
+        client.search_packages("a query", limit=2)

@@ -1,0 +1,5 @@
+[
+  {"query": "parse fixed width cobol files", "package": true},
+  {"query": "terminal markdown viewer", "package": false},
+  {"query": "roman-numeral-clock", "package": true}
+]

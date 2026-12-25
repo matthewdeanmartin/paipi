@@ -1,164 +1,145 @@
-<div class="pypi-card p-6 md:p-7 animate-fade-in">
-  <!-- Back Button -->
-  <button
-    (click)="close.emit()"
-    class="mb-5 inline-flex items-center gap-2 text-sm pypi-secondary-btn">
-    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none"
-         stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-      <line x1="19" y1="12" x2="5" y2="12"></line>
-      <polyline points="12 19 5 12 12 5"></polyline>
-    </svg>
-    Back to search
-  </button>
-
-  <!-- Header -->
-  <div class="flex flex-col sm:flex-row justify-between items-start gap-4 mb-4">
-    <div>
-      <h2 class="text-2xl md:text-3xl font-semibold"
-          [class.pypi-danger]="!package.package_exists"
-          [class.pypi-success]="package.package_exists">
-        {{ package.name }}
-        @if (!package.package_exists) {
-          <span class="text-sm align-middle text-slate-600">(not found on PyPI)</span>
-        }
-      </h2>
-      <p class="text-sm md:text-base text-slate-600 mt-1">{{ package.summary }}</p>
-    </div>
-    <span class="pypi-badge flex-shrink-0">{{ package.version }}</span>
-  </div>
-
-  <!-- Metadata Grid -->
-  <div class="grid grid-cols-1 md:grid-cols-2 gap-6 border-t border-slate-200 pt-5">
-    <div>
-      <h3 class="pypi-section-title">Details</h3>
-      <dl class="space-y-2 text-sm">
-        @if (package.author) {
-          <div class="grid grid-cols-3 gap-1">
-            <dt class="text-slate-500">Author</dt>
-            <dd class="col-span-2 text-slate-800">{{ package.author }}</dd>
-          </div>
-        }
-        @if (package.license) {
-          <div class="grid grid-cols-3 gap-1">
-            <dt class="text-slate-500">License</dt>
-            <dd class="col-span-2 text-slate-800">{{ package.license }}</dd>
-          </div>
-        }
-        @if (package.requires_python) {
-          <div class="grid grid-cols-3 gap-1">
-            <dt class="text-slate-500">Requires</dt>
-            <dd class="col-span-2 text-slate-800">Python {{ package.requires_python }}</dd>
-          </div>
-        }
-        @if (package.search_model) {
-          <div class="grid grid-cols-3 gap-1">
-            <dt class="text-slate-500">Search model</dt>
-            <dd class="col-span-2 text-slate-800 break-all">{{ package.search_model }}</dd>
-          </div>
-        }
-        @if (readmeModel()) {
-          <div class="grid grid-cols-3 gap-1">
-            <dt class="text-slate-500">README model</dt>
-            <dd class="col-span-2 text-slate-800 break-all">{{ readmeModel() }}</dd>
-          </div>
-        }
-        @if (packageModel()) {
-          <div class="grid grid-cols-3 gap-1">
-            <dt class="text-slate-500">Package model</dt>
-            <dd class="col-span-2 text-slate-800 break-all">{{ packageModel() }}</dd>
-          </div>
-        }
-      </dl>
-    </div>
-    <div>
-      <h3 class="pypi-section-title">Links</h3>
-      <div class="flex flex-col space-y-2 text-sm">
-        @if (package.home_page) {
-          <a [href]="package.home_page" target="_blank" rel="noopener noreferrer" class="pypi-link">
-            Homepage
+<div class="band">
+  <div class="wrap">
+    <nav class="usa-breadcrumb" aria-label="Breadcrumbs">
+      <ol class="usa-breadcrumb__list">
+        <li class="usa-breadcrumb__list-item">
+          <a class="usa-breadcrumb__link" [href]="backLink" (click)="back.emit($event)">
+            {{ query || 'All results' }}
           </a>
-        }
-        @if (package.package_url) {
-          <a [href]="package.package_url" target="_blank" rel="noopener noreferrer" class="pypi-link">
-            PyPI package page
-          </a>
-        }
-        @if (package.project_urls?.['Documentation']) {
-          <a [href]="$safeNavigationMigration(package.project_urls?.['Documentation'])" target="_blank" rel="noopener noreferrer"
-             class="pypi-link">
-            Documentation
-          </a>
-        }
-      </div>
-    </div>
-  </div>
-
-  <!-- Keywords -->
-  @if (splitKeywords(package.keywords).length > 0) {
-    <div class="mt-6 pt-5 border-t border-slate-200">
-      <h3 class="pypi-section-title">Keywords</h3>
-      <div class="flex flex-wrap gap-2">
-        @for (keyword of splitKeywords(package.keywords); track $index) {
-          <span class="text-xs bg-sky-50 text-sky-800 px-2 py-1 rounded-full border border-sky-200">
-            {{ keyword }}
-          </span>
-        }
-      </div>
-    </div>
-  }
-
-  <!-- README Generation -->
-  <div class="mt-6 pt-5 border-t border-slate-200">
-    <h3 class="pypi-section-title">README.md</h3>
-
-    @if (readmeIsLoading()) {
-      <div class="flex items-center gap-3 text-slate-600 p-4 bg-slate-50 rounded-md border border-slate-200">
-        <svg class="animate-spin h-5 w-5 text-sky-600" xmlns="http://www.w3.org/2000/svg" fill="none"
-             viewBox="0 0 24 24">
-          <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
-          <path class="opacity-75" fill="currentColor"
-                d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-        </svg>
-        <span>Generating README with AI&hellip;</span>
-      </div>
-    } @else if (safeReadmeHtml()) {
-      <div class="prose prose-sm max-w-none bg-slate-50 border border-slate-200 rounded-md p-4">
-        <div [innerHTML]="safeReadmeHtml()"></div>
-      </div>
-      <div class="mt-5 flex flex-wrap gap-3">
-        <button
-          (click)="onDownloadPackage()"
-          [disabled]="packageIsLoading()"
-          class="pypi-primary-btn w-44 justify-center inline-flex items-center disabled:opacity-50 disabled:cursor-not-allowed">
-          @if (packageIsLoading()) {
-            <svg class="animate-spin h-5 w-5" xmlns="http://www.w3.org/2000/svg" fill="none"
-                 viewBox="0 0 24 24">
-              <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
-              <path class="opacity-75" fill="currentColor"
-                    d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-            </svg>
-          } @else {
-            <span>Download package</span>
-          }
-        </button>
-        <button
-          (click)="resetReadme()"
-          class="pypi-secondary-btn">
-          Regenerate
+        </li>
+        <li class="usa-breadcrumb__list-item usa-current" aria-current="page">{{ package.name }}</li>
+      </ol>
+    </nav>
+    <h1>
+      {{ package.name }} <span>{{ package.package_exists ? package.version : '' }}</span>
+    </h1>
+    <p>{{ package.summary }}</p>
+    @if (package.package_exists) {
+      <div class="install">
+        <code>{{ installCommand }}</code>
+        <button type="button" class="header-button" (click)="copyInstall()" aria-label="Copy command">
+          <svg class="usa-icon" aria-hidden="true">
+            <use [attr.href]="'uswds/img/sprite.svg#' + (copied() ? 'check' : 'content_copy')"></use>
+          </svg>
         </button>
       </div>
+      <span class="usa-sr-only" role="status">{{ copied() ? 'Copied' : '' }}</span>
     } @else {
-      <p class="text-slate-600 text-sm mb-4">
-        Generate a README.md for this package using its metadata and PAIPI’s AI backend.
-      </p>
-      <button
-        (click)="onGenerateReadme()"
-        class="pypi-primary-btn">
-        Generate README.md
-      </button>
-      @if (readmeError()) {
-        <p class="text-sm text-rose-700 mt-2">{{ readmeError() }}</p>
-      }
+      <span class="usa-tag">Idea, not on PyPI</span>
     }
   </div>
 </div>
+
+<main id="main" class="wrap">
+  <div class="package">
+    <div>
+      @if (readmeIsLoading()) {
+        <p class="busy" role="status">Getting the README.</p>
+      } @else if (readmeHtml()) {
+        @if (!package.package_exists) {
+          <div class="actions">
+            <button
+              type="button"
+              class="usa-button"
+              (click)="onDownloadPackage()"
+              [disabled]="packageIsLoading()">
+              Download package
+            </button>
+            <button
+              type="button"
+              class="usa-button usa-button--outline"
+              (click)="onRegenerate()"
+              [disabled]="packageIsLoading()">
+              Rewrite README
+            </button>
+          </div>
+        }
+        @if (packageIsLoading()) {
+          <p class="busy" role="status">Writing and testing the package. This can take a few minutes.</p>
+        }
+        @if (packageError()) {
+          <div class="usa-alert usa-alert--error usa-alert--slim" role="alert">
+            <div class="usa-alert__body">
+              <p class="usa-alert__text">{{ packageError() }}</p>
+            </div>
+          </div>
+        }
+        <div class="readme usa-prose" [innerHTML]="readmeHtml()"></div>
+      } @else {
+        @if (package.package_exists) {
+          <p>This package has no README on PyPI.</p>
+        } @else {
+          <p>{{ package.description }}</p>
+          <p>Nobody has written this yet. Start with a README, then turn it into a package.</p>
+        }
+        <button type="button" class="usa-button" (click)="onGenerateReadme()">Write README</button>
+      }
+      @if (readmeError()) {
+        <div class="usa-alert usa-alert--error usa-alert--slim" role="alert">
+          <div class="usa-alert__body">
+            <p class="usa-alert__text">{{ readmeError() }}</p>
+          </div>
+        </div>
+      }
+    </div>
+
+    <aside aria-label="Details">
+      @if (package.package_exists) {
+        <section>
+          <h2>Links</h2>
+          <ul>
+            @for (link of links; track link.url) {
+              <li><a class="usa-link" [href]="link.url" target="_blank" rel="noopener">{{ link.name }}</a></li>
+            }
+          </ul>
+        </section>
+      }
+      <section>
+        <h2>Details</h2>
+        <dl>
+          @if (package.package_exists && package.author) {
+            <dt>Author</dt>
+            <dd>{{ package.author }}</dd>
+          }
+          @if (shortLicense) {
+            <dt>License</dt>
+            <dd>{{ shortLicense }}</dd>
+          }
+          @if (package.requires_python) {
+            <dt>Python</dt>
+            <dd>{{ package.requires_python }}</dd>
+          }
+          @if (packageTests(); as tests) {
+            <dt>Tests</dt>
+            <dd>{{ testNames[tests] ?? tests }}</dd>
+          }
+        </dl>
+      </section>
+      <section>
+        <h2>Written by</h2>
+        <dl>
+          @if (package.search_model) {
+            <dt>Search</dt>
+            <dd>{{ package.search_model }}</dd>
+          }
+          <dt>README</dt>
+          <dd>{{ readmeModel() ?? (readmeContent() ? 'its author' : 'nobody yet') }}</dd>
+          @if (packageModel()) {
+            <dt>Package</dt>
+            <dd>{{ packageModel() }}</dd>
+          }
+        </dl>
+      </section>
+      @if (splitKeywords(package.keywords).length) {
+        <section>
+          <h2>Keywords</h2>
+          <div class="keywords">
+            @for (keyword of splitKeywords(package.keywords); track $index) {
+              <span class="usa-tag">{{ keyword }}</span>
+            }
+          </div>
+        </section>
+      }
+    </aside>
+  </div>
+</main>

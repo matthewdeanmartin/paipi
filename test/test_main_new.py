@@ -170,6 +170,7 @@ def test_generate_package(mock_zip, mock_gen, client, tmp_path):
     mock_zip.return_value = b"fake-zip-content"
 
     with (
+        patch("paipi.main.config.generator", "docker"),
         patch("paipi.main.cache_manager.get_cached_package", return_value=None),
         patch("paipi.main.cache_manager.cache_package"),
     ):
@@ -257,3 +258,106 @@ def test_search_history(client):
         response = client.get("/api/search/history")
         assert response.status_code == 200
         assert len(response.json()["items"]) == 1
+
+
+def test_search_uses_the_picked_model_and_its_own_cache(client):
+    with (
+        patch("paipi.main.cache_manager.get_cached_search", return_value=None) as get,
+        patch("paipi.main.cache_manager.cache_search_results") as put,
+        patch("paipi.main.ai_client.search_packages") as search,
+    ):
+        search.return_value = SearchResponse(results=[], info={"query": "x"})
+        response = client.get("/api/search?q=x&model=some/model")
+
+    assert response.status_code == 200
+    search.assert_called_once_with("x", 20, "some/model", [])
+    get.assert_called_once_with("x", "some/model")
+    assert put.call_args.args[2] == "some/model"
+
+
+def test_search_refresh_skips_the_cache(client):
+    with (
+        patch("paipi.main.cache_manager.get_cached_search") as get,
+        patch("paipi.main.ai_client.search_packages") as search,
+    ):
+        search.return_value = SearchResponse(results=[], info={"query": "x"})
+        assert client.get("/api/search?q=x&refresh=true").status_code == 200
+    get.assert_not_called()
+
+
+def test_model_must_look_like_a_model_id(client):
+    assert client.get("/api/search?q=x&model=nonsense").status_code == 422
+
+
+def test_failed_readme_is_an_error_and_not_cached(client):
+    with (
+        patch(
+            "paipi.main.readme_client.generate_readme_markdown_with_model",
+            return_value=("placeholder", None),
+        ),
+        patch("paipi.main.cache_manager.get_cached_readme", return_value=None),
+        patch("paipi.main.cache_manager.cache_readme") as put,
+    ):
+        response = client.post("/api/readme", json={"name": "x"})
+    assert response.status_code == 502
+    put.assert_not_called()
+
+
+def test_package_name_cannot_leave_its_folder(client):
+    response = client.post(
+        "/api/generate_package",
+        json={"readme_markdown": "# x", "metadata": {"name": "../../evil"}},
+    )
+    assert response.status_code == 400
+
+
+def test_models_lists_the_catalog(client):
+    catalog = [
+        {
+            "id": "a/b",
+            "architecture": {"modality": "text->text"},
+            "pricing": {"prompt": "0", "completion": "0"},
+        }
+    ]
+    with (
+        patch("paipi.main._model_catalog", (0.0, [])),
+        patch("paipi.main.fetch_models", return_value=catalog),
+    ):
+        data = client.get("/api/models").json()
+    assert [m["id"] for m in data["models"]] == ["a/b"]
+    assert data["default"]
+    assert data["error"] is None
+
+
+def test_models_still_answers_without_openrouter(client):
+    with (
+        patch("paipi.main._model_catalog", (0.0, [])),
+        patch("paipi.main.fetch_models", side_effect=OSError("down")),
+    ):
+        response = client.get("/api/models")
+    assert response.status_code == 200
+    assert response.json()["error"]
+
+
+def test_more_returns_only_new_results_and_caches_all(client):
+    old = SearchResponse(
+        results=[SearchResult(name="old", version="1")], info={"query": "x"}
+    )
+    new = SearchResponse(
+        results=[SearchResult(name="new", version="1")], info={"query": "x"}
+    )
+    with (
+        patch("paipi.main.cache_manager.get_cached_search", return_value=old),
+        patch("paipi.main.cache_manager.cache_search_results") as put,
+        patch("paipi.main.ai_client.search_packages", return_value=new) as search,
+        patch(
+            "paipi.pypi_scraper.PypiScraper.get_project_metadata",
+            new_callable=AsyncMock,
+            return_value=None,
+        ),
+    ):
+        response = client.get("/api/search?q=x&more=true")
+
+    assert [r["name"] for r in response.json()["results"]] == ["new"]
+    assert search.call_args.args[3] == ["old"]
+    assert [r.name for r in put.call_args.args[1].results] == ["old", "new"]
