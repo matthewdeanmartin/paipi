@@ -84,7 +84,7 @@
           </a>
         }
         @if (package.project_urls?.['Documentation']) {
-          <a [href]="package.project_urls?.['Documentation']" target="_blank" rel="noopener noreferrer"
+          <a [href]="$safeNavigationMigration(package.project_urls?.['Documentation'])" target="_blank" rel="noopener noreferrer"
              class="pypi-link">
             Documentation
           </a>
