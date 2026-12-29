@@ -28,18 +28,21 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v7.2.0
         with:
-          node-version: '24'
+          node-version: '26'
           package-manager-cache: false
+      - name: Install the latest npm
+        shell: bash
+        run: bash "$GITHUB_WORKSPACE/.github/npm.sh"
       - uses: hynek/setup-cached-uv@v2.6.0
       # The demo replays recorded answers, so this needs no key.
       - name: Build home page and demo
         run: make pages
-      - uses: actions/upload-pages-artifact@v5.0.1
-        with:
-          path: pages
       - name: Apply security policies to the built pages
         working-directory: .
         run: python3 -X utf8 .github/pages_policy.py pages
+      - uses: actions/upload-pages-artifact@v5.0.1
+        with:
+          path: pages
   deploy:
     name: Deploy to Pages
     needs: build
